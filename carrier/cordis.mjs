@@ -38,10 +38,11 @@ export function installMemberCordis(runnerReceiver, gatewayReceiver, { models, o
     const rows = original.call(this), userId = peerUser(this.ctx);
     return userId ? rows.filter(row => ownership.ownerOf(row.agentId) === userId) : rows;
   });
-  patch(runner, 'resolveInspectQuery', original => function(agent, requestId, resolution) {
+  patch(runner, 'resolveInspectQuery', original => function(agentOrId, requestId, resolution) {
+    const agent = typeof agentOrId === 'string' ? agentOrId : agentOrId?.id;
     const userId = peerUser(this.ctx);
-    if (!userId) return original.call(this, agent, requestId, resolution);
-    if (ownership.ownerOf(agent.id) !== userId) return { accepted: false };
+    if (!userId) return original.call(this, agentOrId, requestId, resolution);
+    if (ownership.ownerOf(agent) !== userId) return { accepted: false };
     return registry.resolveClientQuery.call(member(userId), agent, requestId, resolution);
   });
   patch(registry, 'list', original => function() {

@@ -1,7 +1,7 @@
 // Member integration over the original DSH application graph; its sidebar,
 // sessions, conversation, composer and settings shell stay native.
 window.__ModuleLoader__.load({
-  id: '@sunbigfly/dsh-multi-user-service/member-client',
+  id: 'dsh-users-manage/member-client',
   factory(require) {
     const React = require('react');
     const h = React.createElement;

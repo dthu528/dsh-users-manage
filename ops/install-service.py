@@ -45,14 +45,12 @@ def ensure_profile(root, profile):
     if not isinstance(bundles, list):
         raise SystemExit('The existing lan profile is not a DSH profile; it was left unchanged. Select or repair the profile before installing.')
     name = json.loads((root / 'package.json').read_text())['name']
-    legacy = {
-        '@sunbigfly/dsh-multi-user-service': '@local/dsh-lan-workspace',
-        '@sunbigfly/dsh-multi-user-service': '@sunbigfly/dsh-lan-workspace',
-    }.get(name)
-    if legacy and (legacy in bundles or legacy in package.get('dependencies', {})):
-        subprocess.run(['dsh', 'plugin', '--profile', 'lan', 'remove', '--config.ignore-scripts=true', legacy], check=True)
-        package = json.loads(manifest.read_text())
-        bundles = package['dsh']['profile']['bundles']
+    if name == 'dsh-users-manage':
+        previous = ('@sunbigfly/dsh-multi-user-service', '@local/dsh-multi-user-service',
+                    '@local/dsh-lan-workspace', '@sunbigfly/dsh-lan-workspace')
+        for legacy in previous:
+            if legacy in bundles or legacy in package.get('dependencies', {}):
+                raise SystemExit(f'Back up the lan profile, then disable and remove {legacy} before installing {name}.')
     module = profile / 'node_modules' / name
     if name not in bundles or not module.exists() or module.resolve() != root:
         subprocess.run(['dsh', 'plugin', '--profile', 'lan', 'add', '--ignore-scripts', str(root)], check=True)

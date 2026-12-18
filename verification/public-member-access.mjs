@@ -46,13 +46,13 @@ export async function publicMemberAccessFixture({ modules, directory, memberPoli
   if (typeof modules !== 'string' || modules.length === 0) throw new TypeError('publicMemberAccessFixture: installed modules directory is required');
   if (typeof directory !== 'string' || directory.length === 0) throw new TypeError('publicMemberAccessFixture: a scratch directory is required');
   const load = name => import(pathToFileURL(path.join(modules, '@deepseek-ai', name, 'lib', 'index.js')).href);
-  const [{ Context }, { default: Registry }, { default: Access }, { default: Gateway }, { HostConnectionService },
-    { default: Sessions }, { default: Projections }, { default: Agents }, Jsonl, { default: Workspace },
+  const [{ Context }, { default: Registry }, { default: Access }, { default: Gateway }, Connection,
+    { default: Sessions }, { default: SessionData }, { default: Projections }, { default: Agents }, Jsonl, { default: Workspace },
     { default: LocalFs }, { default: Query }, { default: DefaultModel }, { default: Attachments }, { default: Uploads },
     { default: Commands }, { default: Llm }, { default: Controller }, { DomainFacility }, { JsonStorageBackend },
     { BackendRegistry }, { TYPERT: SessionWire }] = await Promise.all([
     'cordis', 'dsh-typert-registry', 'dsh-api-remote-access', 'dsh-api-gateway', 'dsh-client-connection',
-    'dsh-session', 'dsh-session-projection', 'dsh-agent', 'dsh-session-persistence-jsonl', 'dsh-workspace',
+    'dsh-session-store', 'dsh-session-data-persisted', 'dsh-session-projection', 'dsh-agent', 'dsh-session-persistence-jsonl', 'dsh-workspace',
     'dsh-fs-local', 'dsh-session-query', 'dsh-agent-default-model', 'dsh-attachment-local', 'dsh-client-file-upload',
     'dsh-commands', 'dsh-llm', 'dsh-api-session-controller', 'dsh-storage-domain', 'dsh-storage-json', 'dsh-storage',
     'dsh-api-session-controller/typert.host',
@@ -97,14 +97,15 @@ export async function publicMemberAccessFixture({ modules, directory, memberPoli
     await mount(Access);
     await mount({ apply(ctx) { ctx.provide('storageDomain', facility); } });
     await mount(Gateway, {});
-    await mount({ apply(ctx) { new HostConnectionService(ctx, [], {}); } });
+    await mount(Connection, {});
+    await mount(Jsonl, { root: path.join(directory, 'sessions'), compression: 'none' });
+    await mount(SessionData);
     await mount(Sessions);
     await mount(Projections);
     await mount(Agents);
     await mount(Llm);
     await mount(DefaultModel, { provider: 'offline-member-proof', model: 'offline' });
     await mount(LocalFs, { cwd: path.join(directory, 'host') });
-    await mount(Jsonl, { root: path.join(directory, 'sessions'), compression: 'none' });
     await mount(Workspace);
     await mount(Query);
     await mount(Attachments, { dshHome: path.join(directory, 'home') });
@@ -112,7 +113,7 @@ export async function publicMemberAccessFixture({ modules, directory, memberPoli
     await mount(Uploads);
     // The real Session Remote domain and its real Host controller.
     await mount({ inject: ['typert'], apply(ctx) { ctx.typert.register(SessionWire); } });
-    await mount(Controller, { nativeOpen: false });
+    await mount(Controller, {});
 
     // --- persisted Sessions, one distinct project root per member ------------
     const cwds = {};
@@ -123,10 +124,17 @@ export async function publicMemberAccessFixture({ modules, directory, memberPoli
       await fs.writeFile(path.join(cwd, 'README.md'), `${userId} project root\n`);
     }
     await mount({
-      inject: ['typert', 'typertGateway', 'remoteAccess', 'connection', 'sessions', 'sessionPersistence', 'sessionQuery', 'sessionController'],
-      apply(ctx) {
+      inject: ['typert', 'typertGateway', 'remoteAccess', 'connection', 'sessionData', 'sessions', 'sessionPersistence', 'sessionQuery', 'sessionController'],
+      async apply(ctx) {
         host = ctx;
-        for (const [userId, sessionId] of Object.entries(MEMBER_SESSIONS)) ctx.sessions.create(sessionId, { meta: { cwd: cwds[userId] } });
+        for (const [userId, sessionId] of Object.entries(MEMBER_SESSIONS)) {
+          const data = await ctx.sessionData.create(sessionId, { cwd: cwds[userId] });
+          const session = ctx.sessions.prepare(data, { mode: 'create' });
+          await data.flush();
+          const detach = ctx.sessions.enter(session);
+          ctx.effect(() => detach);
+          ctx.sessions.announce(session);
+        }
       },
     });
     await host.sessionPersistence.flush();

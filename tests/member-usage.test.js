@@ -39,7 +39,7 @@ test('native usage replaces duplicate settlements, counts retries and compaction
     event('assistant/attempt', { turn: 2 }),
     event('compaction/summary', { compactionId: 'c', llmStreamCall: true, usage: { inputTokens: 4, outputTokens: 1 } }),
   ]);
-  assert.deepEqual(result, { calls: 4, inputTokens: 68, outputTokens: 7, totalTokens: 75, unknownCalls: 1, unavailableSessions: 0 });
+  assert.deepEqual(result, { calls: 4, inputTokens: 68, outputTokens: 7, cacheReadTokens: 40, cacheWriteTokens: 4, totalTokens: 75, unknownCalls: 1, unavailableSessions: 0, models: { '': { calls: 4, inputTokens: 68, outputTokens: 7, cacheReadTokens: 40, cacheWriteTokens: 4, totalTokens: 75, unknownCalls: 1 } } });
 });
 
 test('native revision reads use one corpus list, prefer live cuts and reject missing or duplicate cold identities', async () => {
@@ -100,12 +100,15 @@ test('real native logs backfill account usage including disabled users, exclude 
     session.append('step/end', { turn, step: 1 }); session.append('turn/end', { turn, reason: { kind: 'completed' } });
   };
   let a, b, child;
-  const sessionFiber = f.host.plugin(ctx => {
-    const store = ctx.get('sessions');
-    a = store.create('usage-a', { meta: { cwd: directory } }); b = store.create('usage-b', { meta: { cwd: directory } });
+  const sessionFiber = f.host.plugin({ inject: ['sessionData', 'sessions'], async apply(ctx) {
+    const store = ctx.get('sessions'), data = ctx.get('sessionData');
+    const create = async (id) => { const d = await data.create(id, { cwd: directory }); const s = store.prepare(d, { mode: 'create' }); await d.flush(); ctx.effect(() => store.enter(s)); store.announce(s); return [s, d]; };
+    [a] = await create('usage-a'); [b] = await create('usage-b');
     append(a, 1, 100, 5); append(b, 1, 10, 2);
-    child = store.fork(a, undefined, 'usage-child'); append(child, 2, 7, 3);
-  }); await sessionFiber.await(); t.after(() => sessionFiber.dispose());
+    const childData = await a.readonlyView().fork('usage-child', { at: a.seq - 1, meta: { cwd: directory } });
+    child = store.prepare(childData, { mode: 'restore' }); await childData.flush(); ctx.effect(() => store.enter(child)); store.announce(child);
+    append(child, 2, 7, 3);
+  } }); await sessionFiber.await(); t.after(() => sessionFiber.dispose());
   const owned = new Map([[users.alice, ['usage-a', 'usage-child']], [users.bob, ['usage-b']]]);
   const options = { core, coreStore, hostCapability: cap, query: f.host.get('sessionQuery'), ownership: { entriesOf: id => (owned.get(id) ?? []).map(sessionId => ({ sessionId })) }, lastUsage: stream => lastAssistantStreamChunk(stream, 'usage')?.usage };
   const usage = new NativeUsage(options);
@@ -123,12 +126,9 @@ test('real native logs backfill account usage including disabled users, exclude 
   append(b, 2, 20, 4);
   await cached.refresh(); assert.equal(reads, 4, 'a new live event invalidates only its session aggregate');
   board = await usage.refresh(); assert.equal(board.users.find(x => x.displayName === 'bob').totalTokens, 36);
-  for (const id of ['usage-a', 'usage-b', 'usage-child']) {
-    const observed = await options.query.observeSession(id, { projectionMode: 'none' });
-    const writer = await f.host.get('sessionPersistence').create(observed.header, { inheritedEventCount: observed.inheritedEventCount });
-    try { await writer.append(observed.events); await writer.flush(); } finally { await writer.close(); observed[Symbol.dispose](); }
-  }
+  for (const session of [a, b, child]) await sessions.flush(session);
   await sessionFiber.dispose();
+  await f.host.get('sessionPersistence').flush();
   const cold = await options.query.observeSession('usage-a', { projectionMode: 'none' }); cold[Symbol.dispose]();
   assert.deepEqual(await new NativeUsage(options).refresh(), board, 'cold durable backfill matches live cuts');
   const persistence = f.host.get('sessionPersistence'), ids = ['usage-a', 'usage-b', 'usage-child'];

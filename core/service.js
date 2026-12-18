@@ -422,22 +422,32 @@ export class LanService {
     return project;
   }
 
-  #usageBoard(request = {}) {
-    const { items, ...paging } = this.#userPage({ ...request, includeHistory: true });
+  #usageBoard(request = {}, viewer = null) {
+    const { items, ...paging } = this.#userPage({ ...request, includeHistory: true }, viewer);
     let unknown = false;
     const users = items.map((user) => {
       const legacy = this.#state.usage.find((entry) => entry.userId === user.id), native = this.#nativeUsage.get(user.id);
-      const record = legacy || native ? Object.fromEntries(['calls', 'inputTokens', 'outputTokens', 'totalTokens', 'unknownCalls'].map(key => [key, (legacy?.[key] ?? 0) + (native?.[key] ?? 0)])) : null;
+      const record = legacy || native ? Object.fromEntries(['calls', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'totalTokens', 'unknownCalls'].map(key => [key, (legacy?.[key] ?? 0) + (native?.[key] ?? 0)])) : null;
       const incomplete = !record || record.unknownCalls > 0 || (native?.unavailableSessions ?? 0) > 0;
       if (incomplete) unknown = true;
       const knownCalls = record ? record.calls - record.unknownCalls : null;
+      const known = record && (knownCalls > 0 || !incomplete);
+      const models = structuredClone(native?.models ?? {});
+      if (legacy && (legacy.calls > 0 || legacy.totalTokens > 0)) {
+        const row = models[''] ??= { calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, unknownCalls: 0 };
+        row.calls += legacy.calls; row.unknownCalls += legacy.unknownCalls;
+        for (const key of ['inputTokens', 'outputTokens', 'totalTokens']) row[key] += legacy[key] ?? 0;
+      }
       return { displayName: user.displayName, calls: record && (record.calls > 0 || !incomplete || record.unknownCalls > 0) ? record.calls : null,
-        inputTokens: record && (knownCalls > 0 || !incomplete) ? record.inputTokens : null,
-        outputTokens: record && (knownCalls > 0 || !incomplete) ? record.outputTokens : null,
-        totalTokens: record && (knownCalls > 0 || !incomplete) ? record.totalTokens : null,
+        inputTokens: known ? record.inputTokens : null,
+        outputTokens: known ? record.outputTokens : null,
+        cacheReadTokens: known ? record.cacheReadTokens : null,
+        cacheWriteTokens: known ? record.cacheWriteTokens : null,
+        totalTokens: known ? record.totalTokens : null,
+        models,
         incomplete, unavailableSessions: native?.unavailableSessions ?? 0,
         unknownCalls: record?.unknownCalls ?? null, knownCalls,
-        knownTokens: knownCalls > 0 ? { inputTokens: record.inputTokens, outputTokens: record.outputTokens, totalTokens: record.totalTokens } : null };
+        knownTokens: knownCalls > 0 ? { inputTokens: record.inputTokens, outputTokens: record.outputTokens, cacheReadTokens: record.cacheReadTokens, cacheWriteTokens: record.cacheWriteTokens, totalTokens: record.totalTokens } : null };
     });
     return { users, unknown, ...paging };
   }
@@ -449,31 +459,48 @@ export class LanService {
       if (!this.#loginCap || cap !== this.#loginCap) reject('FORBIDDEN', 'Trusted usage authority required.', 403);
       const next = new Map();
       for (const row of v.list(rows)) {
-        v.object(row, ['userId', 'calls', 'inputTokens', 'outputTokens', 'totalTokens', 'unknownCalls', 'unavailableSessions']);
+        v.object(row, ['userId', 'calls', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'totalTokens', 'unknownCalls', 'unavailableSessions', 'models'],
+          ['userId', 'calls', 'inputTokens', 'outputTokens', 'totalTokens', 'unknownCalls', 'unavailableSessions']);
         v.id(row.userId, 'usr');
         if (![...this.#state.users, ...(this.#state.retiredUsers ?? [])].some(user => user.id === row.userId) || next.has(row.userId)) reject('INVALID_INPUT', 'Invalid usage owner.');
         for (const key of ['calls', 'inputTokens', 'outputTokens', 'totalTokens', 'unknownCalls', 'unavailableSessions']) v.integer(row[key], key);
-        if (row.unknownCalls > row.calls || row.totalTokens !== row.inputTokens + row.outputTokens) reject('INVALID_INPUT', 'Invalid native usage totals.');
-        next.set(row.userId, clone(row));
+        const cacheReadTokens = row.cacheReadTokens ?? 0, cacheWriteTokens = row.cacheWriteTokens ?? 0;
+        v.integer(cacheReadTokens, 'cacheReadTokens'); v.integer(cacheWriteTokens, 'cacheWriteTokens');
+        if (row.unknownCalls > row.calls || row.totalTokens !== row.inputTokens + row.outputTokens || cacheReadTokens + cacheWriteTokens > row.inputTokens) reject('INVALID_INPUT', 'Invalid native usage totals.');
+        let models = {};
+        if (row.models !== undefined) {
+          if (!row.models || typeof row.models !== 'object' || Array.isArray(row.models)) reject('INVALID_INPUT', 'Invalid model usage totals.');
+          const entries = Object.entries(row.models);
+          if (entries.length > 512) reject('INVALID_INPUT', 'Invalid model usage totals.');
+          for (const [key, value] of entries) {
+            if (typeof key !== 'string' || key.length > 512) reject('INVALID_INPUT', 'Invalid model usage totals.');
+            v.object(value, ['calls', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'totalTokens', 'unknownCalls']);
+            for (const field of ['calls', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'totalTokens', 'unknownCalls']) v.integer(value[field], field);
+            if (value.unknownCalls > value.calls || value.totalTokens !== value.inputTokens + value.outputTokens || value.cacheReadTokens + value.cacheWriteTokens > value.inputTokens) reject('INVALID_INPUT', 'Invalid model usage totals.');
+          }
+          models = clone(row.models);
+        }
+        next.set(row.userId, { ...clone(row), cacheReadTokens, cacheWriteTokens, models });
       }
       this.#nativeUsage = next;
       return this.#usageBoard();
     });
   }
 
-  #filteredUsers(request = {}) {
+  #filteredUsers(request = {}, viewer = null) {
     const query = request.query === undefined ? '' : v.text(request.query, 'account query', 160, 0).toLowerCase();
     const status = request.status === undefined ? 'all' : request.status;
     if (!['all', 'enabled', 'disabled', 'archived'].includes(status)) reject('INVALID_INPUT', 'Invalid account status filter.');
     const users = request.includeHistory ? [...this.#state.users, ...(this.#state.retiredUsers ?? [])] : this.#state.users;
-    const rows = users.filter(user => `${user.displayName} ${user.username}`.toLowerCase().includes(query)
+    const rows = users.filter(user => (!viewer || viewer.role === 'admin' || user.id === viewer.id)
+      && `${user.displayName} ${user.username}`.toLowerCase().includes(query)
       && (status === 'archived' ? user.archivedAt !== undefined : request.includeHistory || user.archivedAt === undefined)
       && (['all', 'archived'].includes(status) || user.disabled === (status === 'disabled')));
     return { rows, query, status };
   }
 
-  #userPage(request = {}) {
-    const { rows, query, status } = this.#filteredUsers(request);
+  #userPage(request = {}, viewer = null) {
+    const { rows, query, status } = this.#filteredUsers(request, viewer);
     const requestedPage = request.page === undefined ? 0 : v.integer(request.page, 'account page');
     const pageSize = request.pageSize === undefined ? 10 : request.pageSize;
     if (![5, 10, 20, 50].includes(pageSize)) reject('INVALID_INPUT', 'Invalid account page size.');
@@ -496,7 +523,7 @@ export class LanService {
       routes: this.#state.routes.filter((route) => (modelAccessOf(user) === 'inherit' || user.routeIds.includes(route.id)) && route.enabled)
         .filter(route => this.#catalogAllows(route))
         .map(({ id, label, enabled, default: isDefault, reasoningEffort, effortName }) => ({ id, label, enabled, default: isDefault, ...(reasoningEffort !== undefined ? { reasoningEffort, effortName: effortName ?? null } : {}) })),
-      usage: this.#usageBoard() };
+      usage: this.#usageBoard({}, user) };
     if (user.role === 'admin') {
       const { items: users, ...userPage } = this.#listUsers();
       result.admin = { users, userPage, routes: clone(this.#state.routes),
@@ -530,7 +557,7 @@ export class LanService {
         case 'me': return { user: publicUser(auth.user) };
         case 'snapshot': return this.#snapshot(auth.user);
         case 'admin.listUsers': return this.#listUsers(request);
-        case 'usage.list': return this.#usageBoard(request);
+        case 'usage.list': return this.#usageBoard(request, auth.user);
         case 'admin.getUser': {
           const userId = v.id(request.userId, 'usr'), user = this.#state.users.find(row => row.id === userId);
           if (!user) reject('USER_NOT_FOUND', 'Account was not found.', 404);

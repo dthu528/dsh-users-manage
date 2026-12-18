@@ -146,7 +146,7 @@ export class MemberCapabilities {
   assertEndpoint(userId, endpoint) {
     const policy = this.policy(userId);
     if ((!policy.terminal || !policy.files) && endpoint.startsWith('terminal/')) denied();
-    if (!policy.files && /^(?:workspaceFiles|directoryPicker)\//.test(endpoint)) denied();
+    if (!policy.files && /^(?:workspaceFiles|directoryPicker|officeKit)\//.test(endpoint)) denied();
     if (!policy.attachments && /^(?:session\/(?:upload|attachment)|attachments\/)/.test(endpoint)) denied();
     if (!policy.tasks && /^(?:schedule|workflow|jobs?)\//.test(endpoint)) denied();
     if (!policy.subagents && /^(?:session\/fork|subagents?\/)/.test(endpoint)) denied();

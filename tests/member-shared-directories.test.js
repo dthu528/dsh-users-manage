@@ -47,10 +47,10 @@ test('native PTC and PTY keep their original DSH policies independently of manag
   const grants = [{ path: ro, mode: 'read-only' }, { path: rw, mode: 'read-write' }]; f.setDirectories(grants);
   const runtime = f.services.get('ptcRuntime');
   const run = (program, mode = 'workspace-write') => runtime.run(runtime.resolve({ program, bindings: [], cwd: f.cwd, sandboxPolicy: { mode, workspaceRoot: f.cwd, sessionId: f.agent.id }, signal: AbortSignal.timeout(10000) }));
-  const code = `const fs=await import('node:fs/promises');let rwDenied=false;try{await fs.writeFile(${JSON.stringify(join(rw, 'ptc.txt'))},'PTC_WRITE')}catch{rwDenied=true}let roDenied=false;try{await fs.writeFile(${JSON.stringify(join(ro, 'input.txt'))},'bad')}catch{roDenied=true}return {read:await fs.readFile(${JSON.stringify(join(ro, 'input.txt'))},'utf8'),roDenied,rwDenied};`;
+  const code = `const fs=await import('node:fs/promises');let rwDenied=false;try{await fs.writeFile(${JSON.stringify(join(rw, 'ptc.txt'))},'PTC_WRITE')}catch{rwDenied=true}let roDenied=false;try{await fs.writeFile(${JSON.stringify(join(ro, 'input.txt'))},'bad')}catch{roDenied=true}({read:await fs.readFile(${JSON.stringify(join(ro, 'input.txt'))},'utf8'),roDenied,rwDenied});`;
   assert.deepEqual((await run(code)).value, { read: 'PTC_RO', roDenied: true, rwDenied: true });
   await assert.rejects(readFile(join(rw, 'ptc.txt')), { code: 'ENOENT' });
-  assert.equal((await run(`const fs=await import('node:fs/promises');try{await fs.writeFile(${JSON.stringify(join(rw, 'ptc.txt'))},'bad');return false}catch{return true}`, 'read-only')).value, true);
+  assert.equal((await run(`const fs=await import('node:fs/promises');let denied=true;try{await fs.writeFile(${JSON.stringify(join(rw, 'ptc.txt'))},'bad');denied=false}catch{};denied`, 'read-only')).value, true);
   const subprocess = f.services.subprocess;
   const handle = await subprocess.spawnTerminal({ argv: ['/usr/bin/bash', '-c', `cat ${quote(join(ro, 'input.txt'))}; printf PTY_WRITE > ${quote(join(rw, 'pty.txt'))}`], cwd: f.cwd, cols: 80, rows: 24, terminalType: 'xterm-256color', env: {}, graceMs: 1000, signal: AbortSignal.timeout(10000) });
   t.after(() => handle.terminate());

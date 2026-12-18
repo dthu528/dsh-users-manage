@@ -13,6 +13,7 @@ const modules = process.env.DSH_LAN_CONTRACT_MODULES;
 test('native permission presets and commands respect account grants while execution retains the selected native full-access policy', { skip: !modules || process.platform !== 'linux' }, async t => {
   const f = await memberExecutionFixture({ modules, parent: process.cwd(), ptc: true }); t.after(() => f.close());
   f.provide('sessions', { list: () => [f.agent.session] });
+  f.provide('agents', { list: () => [], get: () => undefined });
   f.provide('approval', { config: { policy: 'ask' }, setPolicy(agent, policy) { agent.session.append('approval/policy', { policy }); } });
   await f.mountService('dsh-commands');
   await f.mountService('dsh-permission-presets', { defaultPreset: 'workspace-write', presets: {
@@ -35,7 +36,8 @@ test('native permission presets and commands respect account grants while execut
   assert.equal(permissions.current(f.agent.session), 'read-only');
   assert.deepEqual(capabilities.permissionPresetCatalog(userId, permissions.catalog()).options.map(x => x.value), ['read-only']);
   assert.equal((await f.run('write', { file_path: 'readonly.txt', content: 'bad' })).isError, true);
-  await assert.rejects(commands.execute(f.agent, '/permission danger-full-access', [], AbortSignal.timeout(1000)), { code: 'MEMBER_CAPABILITY_DENIED' });
+  const denied = await commands.execute(f.agent, '/permission danger-full-access', [], AbortSignal.timeout(1000));
+  assert.equal(denied.result.kind, 'error');
   assert.equal(permissions.current(f.agent.session), 'read-only');
   await update({ permissionPresets: ['read-only', 'danger-full-access'] });
   const escalation = { agent: f.agent, name: 'write', arguments: { sandbox_permissions: 'danger-full-access' } };

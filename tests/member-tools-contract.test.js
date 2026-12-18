@@ -14,6 +14,10 @@ test('real DSH registry: member masks preserve inherited preset tools and Agent-
   const runtime = root.plugin(ToolRuntime);
   t.after(() => runtime.dispose());
   await runtime.await();
+  const { apply: nativeApply, inject: nativeInject, name: nativeName } = await load('dsh-tool-registry-native');
+  const registry = root.plugin({ name: nativeName, inject: nativeInject, apply: nativeApply });
+  t.after(() => registry.dispose());
+  await registry.await();
   const probe = root.plugin({ inject: ['tools'], async apply(ctx) {
     const preset = {}, member = {}, child = {};
     const presetScope = createScope(ctx, preset);
@@ -28,15 +32,15 @@ test('real DSH registry: member masks preserve inherited preset tools and Agent-
     });
     for (const name of ['read', 'write', 'bash', 'terminal']) register(presetScope.ctx, name);
     register(memberScope.ctx, 'subagent');
-    const names = scope => ctx.tools.schemas(scope).map(tool => tool.name).sort();
+    const names = scope => [...ctx.tools.visible(scope).keys()].sort();
     assert.deepEqual(names(), [], 'preset tools do not appear in the global registry');
-    const inherited = memberScope.ctx.tools.schemas(scopeParentOf(member));
-    assert.equal(inherited.some(tool => tool.name === 'subagent'), false, 'Agent-local tools must not be named to restrict()');
-    memberScope.ctx.tools.restrict({ allow: memberToolAllow(inherited, ['read', 'write', 'bash']) });
+    const inherited = [...memberScope.ctx.tools.names(member).restrictable];
+    assert.equal(inherited.includes('subagent'), false, 'Agent-local tools must not be named to restrict()');
+    memberScope.ctx.tools.restrict({ allow: memberToolAllow(inherited.map(name => ({ name })), ['read', 'write', 'bash']) });
     assert.deepEqual(names(member), ['bash', 'read', 'subagent', 'write']);
     assert.deepEqual(names(preset), ['bash', 'read', 'terminal', 'write'], 'owner preset is unchanged');
     register(childScope.ctx, 'subagent');
-    childScope.ctx.tools.restrict({ allow: memberToolAllow(childScope.ctx.tools.schemas(scopeParentOf(child)), ['read', 'write', 'bash']) });
+    childScope.ctx.tools.restrict({ allow: memberToolAllow([...childScope.ctx.tools.names(child).restrictable].map(name => ({ name })), ['read', 'write', 'bash']) });
     assert.deepEqual(names(child), ['bash', 'read', 'subagent', 'write'], 'delegated scope keeps allowed inherited tools');
   } });
   t.after(() => probe.dispose());

@@ -13,7 +13,7 @@ import { publicMemberAccessFixture } from '../verification/public-member-access.
 const modules = process.env.DSH_LAN_CONTRACT_MODULES;
 const at = Date.parse('2026-10-24T08:00:00Z');
 function sample(time, inputTokens = 10, turn = 1) {
-  return { type: 'assistant/attempt', time, data: { turn, step: 1, ...(inputTokens === null ? {} : { usage: { inputTokens, outputTokens: 2 } }) } };
+  return { type: 'assistant/message', time, data: { turn, step: 1, message: { source: { provider: 'test', model: 'm' } }, ...(inputTokens === null ? {} : { usage: { inputTokens, outputTokens: 2 } }) } };
 }
 async function fixture(t) {
   const coreStore = new MemoryStore(), cap = {}, store = new MemoryStore();
@@ -27,21 +27,43 @@ async function fixture(t) {
   const options = { core, coreStore, hostCapability: cap, store, usage, now: () => now };
   const limits = await new MemberLimits(options).start();
   const update = (id, value) => limits.update({ action: 'admin.updateLimits', userId: id, expectedRevision: limits.policy(id).revision, ...value }, caller);
-  return { ...options, limits, caller, users, events, update, setNow: value => { now = value; }, password };
+  const setPricing = value => limits.updatePricing({ action: 'admin.updatePricing', expectedRevision: limits.pricingSnapshot().revision, models: value.models ?? [{ provider: 'test', model: 'm', ...value }] }, caller);
+  return { ...options, limits, caller, users, events, update, setPricing, setNow: value => { now = value; }, password };
 }
 
-test('limits default to unlimited; only administrators with CSRF can persist them', async t => {
+test('limits default to unlimited; only administrators with CSRF can persist USD limits and prices', async t => {
   const f = await fixture(t), id = f.users.alice;
-  assert.deepEqual(f.limits.policy(id), { revision: 0, maxConcurrent: null, dailyTokens: null, monthlyTokens: null });
-  await f.update(id, { maxConcurrent: 2, dailyTokens: 100, monthlyTokens: 500 });
+  assert.deepEqual(f.limits.policy(id), { revision: 0, maxConcurrent: null, dailyUsd: null, monthlyUsd: null });
+  assert.deepEqual(f.limits.pricingSnapshot(), { revision: 0, models: [] });
+  await f.update(id, { maxConcurrent: 2, dailyUsd: 1.5, monthlyUsd: 5.25 });
+  await f.setPricing({ input: 2, output: 8, cacheRead: 0.5, cacheWrite: 1.25 });
   const resumed = await new MemberLimits(f).start();
-  assert.equal(resumed.policy(id).monthlyTokens, 500);
+  assert.equal(resumed.policy(id).monthlyUsd, 5.25);
+  assert.deepEqual(resumed.pricingSnapshot(), { revision: 1, models: [{ provider: 'test', model: 'm', input: 2, output: 8, cacheRead: 0.5, cacheWrite: 1.25 }] });
   const member = await f.core.execute({ action: 'login', username: 'alice', password: f.password });
   const request = { action: 'admin.updateLimits', userId: id, expectedRevision: 1, maxConcurrent: 1 };
   await assert.rejects(f.limits.update(request, { token: member.token, csrf: member.csrf }), { code: 'FORBIDDEN' });
   await assert.rejects(f.limits.update(request, { token: f.caller.token, csrf: 'invalid' }), { code: 'CSRF_INVALID' });
-  await assert.rejects(f.update(id, { dailyTokens: -1 }), { code: 'INVALID_INPUT' });
+  await assert.rejects(f.update(id, { dailyUsd: -1 }), { code: 'INVALID_INPUT' });
   await assert.rejects(f.limits.update({ ...request, expectedRevision: 0 }, f.caller), { code: 'LIMITS_CONFLICT' });
+  const pricingRequest = { action: 'admin.updatePricing', expectedRevision: 1, models: [{ provider: 'test', model: 'm', input: 1, output: 2, cacheRead: 3, cacheWrite: 4 }] };
+  await assert.rejects(f.limits.updatePricing(pricingRequest, { token: member.token, csrf: member.csrf }), { code: 'FORBIDDEN' });
+  await assert.rejects(f.limits.updatePricing(pricingRequest, { token: f.caller.token, csrf: 'invalid' }), { code: 'CSRF_INVALID' });
+  await assert.rejects(f.limits.updatePricing({ ...pricingRequest, models: [{ ...pricingRequest.models[0], input: -1 }] }, f.caller), { code: 'INVALID_INPUT' });
+  await assert.rejects(f.limits.updatePricing({ ...pricingRequest, models: [pricingRequest.models[0], pricingRequest.models[0]] }, f.caller), { code: 'INVALID_INPUT' });
+  await assert.rejects(f.limits.updatePricing({ ...pricingRequest, expectedRevision: 0 }, f.caller), { code: 'PRICING_CONFLICT' });
+});
+
+test('token and global-price stores migrate to per-model USD policy without losing concurrency', async t => {
+  const f = await fixture(t), id = f.users.alice;
+  const legacy = new MemoryStore({ version: 1, users: { [id]: { maxConcurrent: 2, dailyTokens: 100, monthlyTokens: 500, revision: 3 } } });
+  const migrated = await new MemberLimits({ ...f, store: legacy }).start();
+  assert.deepEqual(migrated.policy(id), { revision: 3, maxConcurrent: 2, dailyUsd: null, monthlyUsd: null });
+  assert.equal((await legacy.load()).version, 3);
+  const global = new MemoryStore({ version: 2, pricing: { revision: 4, input: 1, output: 2, cacheRead: 3, cacheWrite: 4 }, users: { [id]: { maxConcurrent: 1, dailyUsd: 2, monthlyUsd: 5, revision: 2 } } });
+  const fromGlobal = await new MemberLimits({ ...f, store: global }).start();
+  assert.deepEqual(fromGlobal.pricingSnapshot(), { revision: 4, models: [] });
+  assert.deepEqual(fromGlobal.policy(id), { revision: 2, maxConcurrent: 1, dailyUsd: 2, monthlyUsd: 5 });
 });
 
 test('concurrent admissions reserve atomically per account and release exactly once', async t => {
@@ -58,34 +80,64 @@ test('concurrent admissions reserve atomically per account and release exactly o
   assert.equal(f.limits.snapshot(a).active, 0);
 });
 
-test('calendar budgets count retries once, separate days and months, and roll over in Asia/Shanghai', async t => {
+test('calendar budgets use USD pricing, separate days and months, and roll over in Asia/Shanghai', async t => {
   const f = await fixture(t), id = f.users.alice;
   const events = [sample(at - 86400000, 20, 1), sample(at, 10, 2)];
   f.events.set(id, events);
-  await f.update(id, { dailyTokens: 12, monthlyTokens: 100 });
-  await assert.rejects(f.limits.prepare(id), { code: 'MEMBER_DAILY_TOKEN_LIMIT' });
-  await f.update(id, { dailyTokens: 50, monthlyTokens: 34 });
-  await assert.rejects(f.limits.prepare(id), { code: 'MEMBER_MONTHLY_TOKEN_LIMIT' });
+  await f.setPricing({ input: 1_000_000, output: 1_000_000, cacheRead: 0, cacheWrite: 0 });
+  await f.update(id, { dailyUsd: 12, monthlyUsd: 100 });
+  await assert.rejects(f.limits.prepare(id), { code: 'MEMBER_DAILY_USD_LIMIT' });
+  await f.update(id, { dailyUsd: 13, monthlyUsd: 34 });
+  await assert.rejects(f.limits.prepare(id), { code: 'MEMBER_MONTHLY_USD_LIMIT' });
+  assert.equal(f.limits.snapshot(id).usage.daily.costUsd, 12);
+  assert.equal(f.limits.snapshot(id).usage.monthly.costUsd, 34);
   f.setNow(Date.parse('2026-11-01T00:00:00+08:00'));
   await f.limits.prepare(id);
   assert.equal(f.limits.snapshot(id).usage.daily.totalTokens, 0);
+  assert.equal(f.limits.snapshot(id).usage.daily.costUsd, 0);
   assert.equal(f.limits.snapshot(id).usage.monthly.totalTokens, 0);
+  assert.equal(f.limits.snapshot(id).usage.monthly.costUsd, 0);
 });
 
-test('unknown or unavailable usage blocks only configured token budgets, never becomes zero', async t => {
+test('cache read and write tokens use their own rates and uncached input uses the input rate', async t => {
+  const f = await fixture(t), id = f.users.alice;
+  f.events.set(id, [{ type: 'assistant/message', time: at, data: { turn: 1, step: 1, message: { source: { provider: 'test', model: 'm' } }, usage: { inputTokens: 1_000_000, outputTokens: 1_000_000, cacheReadTokens: 2_000_000, cacheWriteTokens: 3_000_000 } } }]);
+  await f.setPricing({ input: 2, output: 8, cacheRead: 0.5, cacheWrite: 1.25 });
+  await f.usage.refresh();
+  const usage = f.limits.snapshot(id).usage.daily;
+  // inputTokens is the total input including cache: uncached 1M, cache read 2M, cache write 3M
+  assert.equal(usage.costUsd, 1 * 2 + 1 * 8 + 2 * 0.5 + 3 * 1.25);
+});
+
+test('unknown usage or missing prices blocks only configured USD budgets, never becomes zero', async t => {
   const f = await fixture(t), id = f.users.alice;
   f.events.set(id, [sample(at, null)]);
   await f.limits.prepare(id);
-  await f.update(id, { dailyTokens: 100 });
+  await f.update(id, { dailyUsd: 100 });
   await assert.rejects(f.limits.prepare(id), { code: 'MEMBER_USAGE_UNAVAILABLE' });
   assert.equal(f.limits.snapshot(id).usage.daily.unknownCalls, 1);
+  await f.setPricing({ input: 1, output: 1, cacheRead: 1, cacheWrite: 1 });
+  await assert.rejects(f.limits.prepare(id), { code: 'MEMBER_USAGE_UNAVAILABLE' });
   f.events.set(id, [sample(at - 86400000, null)]);
   await f.limits.prepare(id);
-  await f.update(id, { monthlyTokens: 100 });
+  await f.update(id, { dailyUsd: null, monthlyUsd: 100 });
   await assert.rejects(f.limits.prepare(id), { code: 'MEMBER_USAGE_UNAVAILABLE' });
-  await f.update(id, { dailyTokens: null, monthlyTokens: null });
+  await f.update(id, { dailyUsd: null, monthlyUsd: null });
   f.usage.refresh = async () => { throw new Error('ledger unavailable'); };
   await f.limits.prepare(id);
+});
+
+test('a configured USD budget is blocked until the used model has all four prices', async t => {
+  const f = await fixture(t), id = f.users.alice;
+  f.events.set(id, [sample(at, 10)]);
+  await f.update(id, { dailyUsd: 5 });
+  await assert.rejects(f.limits.prepare(id), { code: 'MEMBER_USAGE_UNAVAILABLE' });
+  await f.setPricing({ input: 1, output: 1, cacheRead: 0, cacheWrite: 0 });
+  await f.limits.prepare(id);
+  await f.update(id, { dailyUsd: null });
+  await f.setPricing({ input: 1, output: 1, cacheRead: null, cacheWrite: 0 });
+  await f.update(id, { dailyUsd: 5 });
+  await assert.rejects(f.limits.prepare(id), { code: 'MEMBER_USAGE_UNAVAILABLE' });
 });
 
 test('parent, child and reminder wakeups share slots; rejection leaves native inbox untouched', async t => {
@@ -128,6 +180,7 @@ test('actual native LLM and Agent drivers enforce quotas without cancelling in-f
   }
   await mount(ctx => ctx.get('llm').registerAdapter(['offline-member-proof'], new Adapter()));
   await mount((await load('dsh-tools')).default);
+  await mount(await load('dsh-tool-registry-native'));
   await mount((await load('dsh-system-prompt')).default, { includeHarnessIdentity: false, includeRuntimeContext: false });
   await mount((await load('dsh-agent-loop')).default, {});
   const ownerOf = sessionId => sessionId === 'limits-bob' ? f.users.bob : f.users.alice;
@@ -147,14 +200,15 @@ test('actual native LLM and Agent drivers enforce quotas without cancelling in-f
   assert.throws(() => child.followup(prompt), { code: 'MEMBER_CONCURRENCY_LIMIT' });
   b.followup(prompt);
   for (let n = 0; !pending.has(b.id); n++) { assert.ok(n < 100); await new Promise(resolve => setTimeout(resolve, 10)); }
-  await f.update(f.users.alice, { maxConcurrent: 1, dailyTokens: 0 });
+  await f.setPricing({ models: [{ provider: 'offline-member-proof', model: 'offline', input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }] });
+  await f.update(f.users.alice, { maxConcurrent: 1, dailyUsd: 0 });
   assert.equal(a.status, 'running', 'policy update leaves the current native request running');
   pending.get(a.id)(); pending.get(b.id)();
   await Promise.all([a.whenIdle(), b.whenIdle()]); await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.limits.snapshot(f.users.alice).active, 0);
-  assert.throws(() => child.followup(prompt), { code: 'MEMBER_DAILY_TOKEN_LIMIT' });
+  assert.throws(() => child.followup(prompt), { code: 'MEMBER_DAILY_USD_LIMIT' });
   const commands = native.host.get('sessionController').commands;
   const restorePrompt = installMemberLimitPrompt(commands, f.limits, ownerOf); t.after(restorePrompt);
   assert.deepEqual(await commands.prompt({ sessionId: a.id, requestId: 'quota-replay-proof', mode: 'queue', content: prompt.content }, prompt.source), { accepted: true }, 'already accepted native prompts remain idempotent after reaching quota');
-  await assert.rejects(commands.prompt({ sessionId: a.id, requestId: 'new-quota-prompt', mode: 'queue', content: prompt.content }, { kind: 'user', rpcId: 'new-quota-prompt' }), { code: 'MEMBER_DAILY_TOKEN_LIMIT' });
+  await assert.rejects(commands.prompt({ sessionId: a.id, requestId: 'new-quota-prompt', mode: 'queue', content: prompt.content }, { kind: 'user', rpcId: 'new-quota-prompt' }), { code: 'MEMBER_DAILY_USD_LIMIT' });
 });

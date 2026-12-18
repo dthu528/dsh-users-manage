@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@sunbigfly/dsh-multi-user-service',
+  id: 'dsh-users-manage',
   factory(require) {
     const React = require('react');
     const { Menu, Modal, Switch, Tooltip, IconInfoOutlineRegular, IconCloseOutlineRegular, IconRefreshOutlineRegular,
@@ -111,9 +111,9 @@ window.__ModuleLoader__.load({
         accountRole: '账号角色', roleNote: '管理员可管理全部成员、授权与共享设置。交接时先将接任者设为管理员，再调整原管理员；角色变更后需重新登录。', lastAdmin: '请保留至少一位启用的管理员，再进行交接或禁用。', identityChanged: '账号身份已更新，请重新登录。', 'owner.recoverAdministrator': '恢复管理员', recoveryNote: '此操作仅在已通过 DSH 原生授权的宿主网页可用。输入现有管理员用户名并设置新密码，将撤销该账号的全部旧登录。', recoveryConsent: '确认重置此管理员密码并撤销全部旧登录', administratorRecovered: '管理员已恢复，请使用新密码登录。',
         copyGrants: '沿用成员授权（可选）', chooseGrantSource: '选择一个成员作为授权模板', applyGrantCopy: '应用授权', grantsCopied: '已应用此成员的授权，保存后生效。', grantCopyNote: '仅沿用模型、能力和目录权限。', findOtherMember: '查找其他成员', effectiveAccess: '查看已保存的生效范围', effectiveAccessNote: '以下是已保存的账号授权与个人选择，草稿保存后才生效。实际调用还取决于 DSH 当前启用的资源和功能约束。', grantedColumn: '管理员授予', selectedColumn: '个人选择', effectiveColumn: '账号生效', scopeAll: '沿用全部', scopeNone: '无', scopeEnabled: '开启', scopeDisabled: '关闭', effectiveModels: '当前可用模型', accountDisabledNote: '账号已禁用，所有使用权限均不生效。',
         grantLimited: '受管理员授权限制', personallyLimited: '个人已关闭或缩小范围', accountUnavailable: '账号已禁用', memberPickerHint: '选择成员或输入名称搜索', memberTooMany: '匹配成员较多，请继续输入名称以缩小范围。',
-        allTime: '全部 · 服务端聚合', usageNote: '仅公开显示名与聚合用量；不展示其他成员的项目、提示词、文件或路由凭据。',
+        allTime: '全部 · 服务端聚合', usageNote: '仅显示当前账号的汇总费用；管理员可查看全部账号，不展示项目、提示词、文件或路由凭据。',
         usageUnknown: '部分用量未知；未知值不计作 0。', usageEmpty: '尚无服务端用量记录；这不表示用量为 0。',
-        calls: '调用数', inputTokens: '输入 tokens', outputTokens: '输出 tokens', totalTokens: '总 tokens', unknownCalls: '未知用量调用数',
+        calls: '调用数', costUsd: '费用 (USD)', inputTokens: '输入 tokens', outputTokens: '输出 tokens', totalTokens: '总 tokens', unknownCalls: '未知用量调用数',
         accounts: '账号与邀请', createUser: '创建成员账号', createInvite: '生成一次性邀请', inviteOnce: '邀请令牌仅在本次响应中展示，请安全转交。', expiresAt: '有效期至',
         accountSetupProgress: '创建账号进度', accountSetupInfo: '账号信息', accountSetupPermissions: '权限设置', accountSetupInfoNote: '填写用户名、显示名和登录密码。', accountSetupPermissionsNote: '设置此账号可使用的模型、功能和目录，确认后创建。', accountSetupNext: '下一步', accountSetupBack: '上一步',
         inviteSetupProgress: '生成邀请进度', inviteSetupInfo: '邀请信息', inviteSetupInfoNote: '可填写成员显示名；成员接受邀请时自行设置账号和密码。', inviteSetupPermissionsNote: '设置接受邀请后可使用的模型、功能和目录。', inviteReady: '邀请已生成', accountSetupDone: '完成',
@@ -171,9 +171,9 @@ window.__ModuleLoader__.load({
         accountRole: 'Account role', roleNote: 'Administrators manage all members, grants and shared settings. Promote the successor before demoting the former administrator. Role changes require a new sign-in.', lastAdmin: 'Keep at least one enabled administrator before transferring or disabling access.', identityChanged: 'Account identity changed. Sign in again.', 'owner.recoverAdministrator': 'Recover administrator', recoveryNote: 'Available only in the native DSH owner page after DSH authorization. Enter an existing administrator username and a new password. All old logins for this account will be revoked.', recoveryConsent: 'Reset this administrator password and revoke all old logins', administratorRecovered: 'Administrator recovered. Sign in with the new password.',
         copyGrants: 'Use member grants (optional)', chooseGrantSource: 'Choose a member as a template', applyGrantCopy: 'Apply grants', grantsCopied: 'Grants applied to this form. Save to take effect.', grantCopyNote: 'Reuses model, capability and directory grants only.', findOtherMember: 'Find another member', effectiveAccess: 'View saved effective access', effectiveAccessNote: 'Saved account grants and personal choices are shown below. Save drafts to apply them. Actual calls also depend on resources enabled in DSH and feature constraints.', grantedColumn: 'Administrator grant', selectedColumn: 'Personal choice', effectiveColumn: 'Effective access', scopeAll: 'Inherit all', scopeNone: 'None', scopeEnabled: 'On', scopeDisabled: 'Off', effectiveModels: 'Available models now', accountDisabledNote: 'This account is disabled. No usage permissions take effect.',
         grantLimited: 'Limited by administrator grant', personallyLimited: 'Reduced by personal choice', accountUnavailable: 'Account disabled', memberPickerHint: 'Choose or search for a member', memberTooMany: 'Many members match. Keep typing to narrow the results.',
-        allTime: 'All time · server aggregates', usageNote: 'Only display names and aggregate usage are public. Other members’ projects, prompts, files and route credentials are not shown.',
+        allTime: 'All time · server aggregates', usageNote: 'Only the current account’s aggregate cost is shown; administrators can view all accounts. Projects, prompts, files and route credentials are not shown.',
         usageUnknown: 'Some usage is unknown. Unknown values are not counted as zero.', usageEmpty: 'No server usage records yet. This does not mean usage is zero.',
-        calls: 'Calls', inputTokens: 'Input tokens', outputTokens: 'Output tokens', totalTokens: 'Total tokens', unknownCalls: 'Calls with unknown usage',
+        calls: 'Calls', costUsd: 'Cost (USD)', inputTokens: 'Input tokens', outputTokens: 'Output tokens', totalTokens: 'Total tokens', unknownCalls: 'Calls with unknown usage',
         accounts: 'Accounts and invitations', createUser: 'Create member account', createInvite: 'Generate single-use invitation', inviteOnce: 'The invitation token is shown only in this response. Transfer it securely.', expiresAt: 'Expires at',
         accountSetupProgress: 'Account creation progress', accountSetupInfo: 'Account details', accountSetupPermissions: 'Permissions', accountSetupInfoNote: 'Enter the username, display name and sign-in password.', accountSetupPermissionsNote: 'Choose the models, capabilities and directories for this account, then create it.', accountSetupNext: 'Next', accountSetupBack: 'Back',
         inviteSetupProgress: 'Invitation progress', inviteSetupInfo: 'Invitation details', inviteSetupInfoNote: 'Optionally enter a display name. The member chooses their account and password when accepting.', inviteSetupPermissionsNote: 'Choose the models, capabilities and directories available after accepting this invitation.', inviteReady: 'Invitation ready', accountSetupDone: 'Done',
@@ -215,7 +215,7 @@ window.__ModuleLoader__.load({
       skillsNote: '仅开放选中的 Skills；未选择则不可用。', agentPresetsNote: '仅开放选中的预设；未选择则无法创建会话。', pluginsNote: '仅开放选中插件提供的工具，功能和工具授权同时生效。', mcpNote: '仅开放选中服务的工具与资源；连接与凭据由宿主管理。',
       nativeSharingNote: '成员共享宿主已启用的资源，使用各自的独立目录。可在账号授权中调整每位成员的可用范围。',
       homeDirectory: '工作目录', homeRoot: '新成员的目录位置', homeRootNote: '系统自动为成员分配独立目录。修改此位置仅影响新成员，已有目录保持原位。使用服务器上的绝对路径。', homeRootSave: '保存目录设置', homeRootReload: '重新加载设置',
-      usageNote: '公开各账号的汇总用量，保留对话与文件隐私。', usageUnknown: '≥ 表示已知用量下限；缺少结算数据的调用单独计数。', unknownCalls: '未知调用数', allTime: '累计用量',
+      usageNote: '仅显示当前账号的汇总费用；管理员可查看全部账号，保留对话与文件隐私。', usageUnknown: '≥ 表示已知用量下限；缺少结算数据的调用单独计数。', unknownCalls: '未知调用数', allTime: '累计费用',
 brandingTab: '品牌外观', brandingTitle: '品牌标识', brandingNote: '自定义侧栏名称、标签和共享 Logo，以及首页标语。所有成员统一使用。', brandPreview: '首页预览', brandLogo: 'Logo', brandLogoNote: '支持 SVG、PNG、JPEG、WebP，原文件大小不限。自动优化，保持比例完整显示。也可填写图片地址。', brandLogoUrl: '图片地址', brandUploaded: '已使用上传的图片', brandSlogan: '首页标语', brandSloganNote: '最多 80 个字符，留空使用 DSH 默认标语。', brandSave: '保存外观', brandReset: '使用默认外观', brandReload: '重新加载设置', brandConflict: '外观已被其他管理员更新。草稿已保留，请重新加载后再修改。', brandImageError: '图片无法显示，将使用默认 Logo。', brandFileError: '无法读取图片，请选择有效的 SVG、PNG、JPEG 或 WebP 图片。', brandSaveError: '保存失败，草稿已保留。',
       brandName: '侧栏名称', brandBadge: '侧栏标签', brandNameNote: '侧栏与登录页共用。名称最多 40 字，留空使用 deepseek；标签最多 16 字，留空不显示。', brandSidebarPreview: '侧栏与登录页预览',
       brandShowPreviewBadge: '显示“预览版”标签', brandPreviewBadgeNote: '控制首页标签的显示，所有成员统一使用。',
@@ -237,14 +237,14 @@ brandingTab: '品牌外观', brandingTitle: '品牌标识', brandingNote: '自�
       contentTab: 'Sessions & files', contentNote: 'Review member conversations and manage files in their personal directories.', contentSessions: 'Sessions', contentFiles: 'Files', contentAllUsers: 'All members', contentMember: 'Member', contentSearch: 'Search sessions or members', contentArchived: 'Include archived sessions', contentEmpty: 'No matching sessions.', contentEmptyFolder: 'This directory is empty.', contentRefresh: 'Refresh', contentOwner: 'Member', contentStatus: 'Status', contentActions: 'Actions', contentManage: 'Manage', contentView: 'View history', contentRename: 'Rename', contentArchive: 'Archive', contentRestore: 'Restore', contentStop: 'Stop running', contentHistory: 'Conversation history', contentOlder: 'Load earlier messages', contentRunning: 'Running', contentIdle: 'Idle', contentArchivedState: 'Archived', contentOpenFiles: 'Manage files', contentFolder: 'Folder', contentFile: 'File', contentLink: 'Symbolic link', contentSize: 'Size', contentRoot: 'Personal directory', contentUp: 'Up', contentNewFolder: 'New folder', contentNewFile: 'New file', contentUpload: 'Upload files', contentDownload: 'Download', contentReplace: 'Replace file', contentMove: 'Move', contentDelete: 'Delete', contentName: 'Name', contentDestination: 'Destination directory (relative to personal directory)', contentText: 'File content', contentBinary: 'This file cannot be edited online. Download or replace the original file.', contentBound: 'Session working directories keep their location. Manage files and subfolders inside them.', contentConfirmDelete: 'Delete this item and all its contents? This cannot be undone.', contentSave: 'Save', contentCreate: 'Create', contentCancel: 'Cancel', contentPrev: 'Previous', contentNext: 'Next', contentCount: 'Total', contentFailed: 'The operation failed. Try again.', contentDone: 'Completed', contentBusy: 'Working', contentCancelTransfer: 'Cancel transfer', contentRowTitle: 'Conversation', contentModified: 'Modified', contentMessageUser: 'Member', contentMessageAssistant: 'Assistant', contentMessageTool: 'Tool', contentConflict: 'The content changed. Reload it before saving.', contentExists: 'The destination exists. Choose another name.', contentLinkDenied: 'Directories and files cannot be accessed through symbolic links.', contentTruncated: 'Long content: showing the first 64K characters.',
     });
     Object.assign(messages.zh, {
-      limitsTab: '用量与并发', limitsTitle: '用量与并发额度', limitsNote: '按北京时间自然日、自然月统计。留空表示不限，填 0 暂停新任务；子 Agent 也占并发名额。调整额度不会中断正在执行的请求。',
-      maxConcurrent: '同时运行任务数', dailyTokens: '每日 tokens 上限', monthlyTokens: '每月 tokens 上限', unlimited: '不限', saveLimits: '保存额度', limitsUnknown: '存在未知用量时，已设置 tokens 上限的账号会暂停新请求，直到记录可核对或管理员取消上限。',
-      limitsActive: '当前运行任务', limitsDayUsed: '今日 tokens', limitsMonthUsed: '本月 tokens', limitsOwn: '我的额度',
+      limitsTab: '用量与并发', limitsTitle: '用量与并发额度', limitsNote: '按北京时间自然日、自然月统计，费用以美元计算（使用管理员设置的模型价格）。留空表示不限，填 0 暂停新任务；子 Agent 也占并发名额。调整额度不会中断正在执行的请求。',
+      maxConcurrent: '同时运行任务数', dailyUsd: '每日费用上限 (USD)', monthlyUsd: '每月费用上限 (USD)', unlimited: '不限', saveLimits: '保存额度', limitsUnknown: '存在未知用量或未配置完整价格时，已设置费用上限的账号会暂停新请求，直到记录与价格可核对或管理员取消上限。',
+      limitsActive: '当前运行任务', limitsDayUsed: '今日费用', limitsMonthUsed: '本月费用', limitsOwn: '我的额度',
     });
     Object.assign(messages.en, {
-      limitsTab: 'Usage limits', limitsTitle: 'Usage and concurrency', limitsNote: 'Calendar days and months use Asia/Shanghai time. Blank means unlimited; 0 pauses new work. Child Agents use concurrency slots too. Changes do not interrupt requests already running.',
-      maxConcurrent: 'Concurrent tasks', dailyTokens: 'Daily token limit', monthlyTokens: 'Monthly token limit', unlimited: 'Unlimited', saveLimits: 'Save limits', limitsUnknown: 'When token usage is unknown, accounts with token limits pause new requests until records are available or an administrator removes the limit.',
-      limitsActive: 'Running tasks', limitsDayUsed: 'Tokens today', limitsMonthUsed: 'Tokens this month', limitsOwn: 'My limits',
+      limitsTab: 'Usage limits', limitsTitle: 'Usage and concurrency', limitsNote: 'Calendar days and months use Asia/Shanghai time; costs are calculated in USD from the administrator-entered model prices. Blank means unlimited; 0 pauses new work. Child Agents use concurrency slots too. Changes do not interrupt requests already running.',
+      maxConcurrent: 'Concurrent tasks', dailyUsd: 'Daily cost limit (USD)', monthlyUsd: 'Monthly cost limit (USD)', unlimited: 'Unlimited', saveLimits: 'Save limits', limitsUnknown: 'When usage is unknown or prices are incomplete, accounts with cost limits pause new requests until records and prices are available or an administrator removes the limit.',
+      limitsActive: 'Running tasks', limitsDayUsed: 'Cost today', limitsMonthUsed: 'Cost this month', limitsOwn: 'My limits',
     });
     Object.assign(messages.zh, {
       recycleBin: '回收站', recycleNote: '恢复到原位置；同名文件会保留，不会被覆盖。', recycleOriginal: '原位置', recycleDeletedAt: '删除时间', recycleEmpty: '回收站为空。', recycleRestore: '恢复', recyclePurge: '永久删除', recyclePurgeConfirm: '永久删除此项及全部内容？此操作无法撤销。', contentRecycled: '已移入回收站，可在回收站中恢复。', contentConfirmDelete: '将此项及其中的内容移入回收站？之后可从回收站恢复。',
@@ -289,8 +289,10 @@ brandingTab: '品牌外观', brandingTitle: '品牌标识', brandingNote: '自�
     for (const dictionary of Object.values(messages)) Object.assign(dictionary, { accountDescription: dictionary.accountPageNote, accountsDescription: dictionary.membersPageNote, contentDescription: dictionary.contentNote, modelsDescription: dictionary.modelsPageNote, sharingDescription: dictionary.sharingPageNote, brandingDescription: dictionary.brandingPageNote, usageDescription: dictionary.usageNote });
     Object.assign(messages.zh, { workspaceAccount: '我的账号', memberAccounts: '成员管理', usageStatistics: '用量统计', accessModels: '模型权限', accessFeatures: '功能权限', accessLimits: '用量与并发', accessSkills: '技能权限', accessAgents: 'Agent 预设', accessPermissions: '执行权限', accessPlugins: '工具插件', accessMcp: 'MCP 服务', accessDirectories: '目录访问', accessStatus: '账号状态', accessSecurity: '登录安全', accessModelsNote: '设置可用模型、推理等级和默认选择。', accessFeaturesNote: '设置终端、文件、任务等功能的使用范围。', accessLimitsNote: '设置任务并发数，以及每日和每月用量上限。', accessSkillsNote: '选择该成员可以使用的 Skills。', accessAgentsNote: '选择可用的 Agent 预设与工作方式。', accessPermissionsNote: '限制会话可选的执行权限预设。', accessPluginsNote: '设置可用的工具插件，授权同时受功能权限约束。', accessMcpNote: '设置可用的 MCP 服务。', accessDirectoriesNote: '添加可访问的共享目录，并设置读写权限。', accessStatusNote: '管理账号的启用与停用状态。', accessSecurityNote: '重置登录密码，并撤销该账号已有的登录。' });
     Object.assign(messages.en, { workspaceAccount: 'My account', memberAccounts: 'Members', usageStatistics: 'Usage statistics', accessModels: 'Model access', accessFeatures: 'Feature access', accessLimits: 'Usage & concurrency', accessSkills: 'Skill access', accessAgents: 'Agent presets', accessPermissions: 'Execution permissions', accessPlugins: 'Tool plugins', accessMcp: 'MCP services', accessDirectories: 'Directory access', accessStatus: 'Account status', accessSecurity: 'Sign-in security', accessModelsNote: 'Set available models, reasoning levels and the default selection.', accessFeaturesNote: 'Choose access to terminals, files, tasks and other features.', accessLimitsNote: 'Set concurrent tasks and daily or monthly usage limits.', accessSkillsNote: 'Choose the skills this member can use.', accessAgentsNote: 'Choose available Agent presets and working modes.', accessPermissionsNote: 'Limit the execution permission presets available to sessions.', accessPluginsNote: 'Choose tool plugins within the account’s feature permissions.', accessMcpNote: 'Choose available MCP services.', accessDirectoriesNote: 'Add shared directories and set read or write access.', accessStatusNote: 'Manage whether this account is enabled.', accessSecurityNote: 'Reset the password and revoke existing sign-ins.' });
-    Object.assign(messages.zh, { maxConcurrentNote: '同一时间可运行的任务数', dailyTokensNote: '按北京时间，每天可使用的 tokens', monthlyTokensNote: '按北京时间，每月可使用的 tokens' });
-    Object.assign(messages.en, { maxConcurrentNote: 'Tasks that may run at the same time', dailyTokensNote: 'Tokens per day in Beijing time', monthlyTokensNote: 'Tokens per month in Beijing time' });
+    Object.assign(messages.zh, { maxConcurrentNote: '同一时间可运行的任务数', dailyUsdNote: '按北京时间，每天可使用的美元费用', monthlyUsdNote: '按北京时间，每月可使用的美元费用',
+      pricingTitle: '分模型价格（美元 / 百万 tokens）', pricingNote: '按模型填写输入、输出、缓存读取和缓存写入单价，单位均为美元 / 百万 tokens；留空表示未配置，四项全部配置后该模型按实际 token 分类计费。', priceInput: '输入价格', priceOutput: '输出价格', priceCacheRead: '缓存读取价格', priceCacheWrite: '缓存写入价格', savePricing: '保存价格', priceUnset: '未设置', pricingNoModels: '尚未发现可用模型；请先在 DSH 中配置模型。' });
+    Object.assign(messages.en, { maxConcurrentNote: 'Tasks that may run at the same time', dailyUsdNote: 'USD cost allowed per day in Beijing time', monthlyUsdNote: 'USD cost allowed per month in Beijing time',
+      pricingTitle: 'Per-model pricing (USD / million tokens)', pricingNote: 'Enter input, output, cache read and cache write prices per model in USD per million tokens. Blank means not configured; all four are required to compute a model’s cost by token category.', priceInput: 'Input price', priceOutput: 'Output price', priceCacheRead: 'Cache read price', priceCacheWrite: 'Cache write price', savePricing: 'Save prices', priceUnset: 'Not set', pricingNoModels: 'No available models were found. Configure models in DSH first.' });
     Object.assign(messages.zh, { memberBoundaryNote: '执行仅可访问本人目录与授权共享目录。共享 MCP 和未隔离的工具插件暂不对成员开放。', memberBoundaryUnavailable: '当前主机未通过目录隔离校验，成员执行已禁用。', resourceNotIsolated: '未隔离，成员不可用' });
     Object.assign(messages.en, { memberBoundaryNote: 'Execution is limited to personal and authorized shared directories. Shared MCP servers and unisolated tool plugins are unavailable to members.', memberBoundaryUnavailable: 'This host has no verified directory boundary. Member execution is disabled.', resourceNotIsolated: 'Unisolated; unavailable to members' });
     Object.assign(messages.zh, { accessGroupBase: '基础权限', accessGroupResources: '资源与预设', accessGroupAccount: '账号设置' });
@@ -2497,6 +2499,7 @@ brandingTab: '品牌外观', brandingTitle: '品牌标识', brandingNote: '自�
             h(Field, { label: t('username'), name: 'username', required: true, maxLength: 64, autoComplete: 'username', autoCapitalize: 'none', spellCheck: false, 'data-modal-autofocus': true }),
             h(Field, { label: t('displayName'), name: 'displayName', required: true, maxLength: 100, autoComplete: 'nickname' }));
           const number = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value.toLocaleString() : t('unknown');
+          const usd = value => Number.isFinite(value) ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(value) : t('unknown');
           const date = value => {
             const parsed = value == null ? null : new Date(value);
             return parsed && Number.isFinite(parsed.getTime()) ? parsed.toLocaleString(ctx.locale.getSnapshot().active) : t('unknown');
@@ -2531,13 +2534,12 @@ brandingTab: '品牌外观', brandingTitle: '品牌标识', brandingNote: '自�
           }
 
           function limitsUsage(value = {}) {
-            const compact = n => Number.isFinite(n) ? new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n) : t('unknown');
-            const tokenValue = bucket => {
+            const costValue = bucket => {
               const row = value.usage?.[bucket], incomplete = row?.unknownCalls || row?.unavailableSessions || value.usage?.undatedCalls;
-              return row ? `${incomplete ? '≥ ' : ''}${compact(row.totalTokens)}` : t('unknown');
+              return row ? `${incomplete ? '≥ ' : ''}${usd(row.costUsd)}` : t('unknown');
             };
             return h('dl', { className: 'lanw-dl lanw-sharing-summary', 'data-limits-usage': true },
-              [['limitsActive', `${value.active ?? 0} / ${value.maxConcurrent ?? t('unlimited')}`], ['limitsDayUsed', `${tokenValue('daily')} / ${value.dailyTokens == null ? t('unlimited') : compact(value.dailyTokens)}`], ['limitsMonthUsed', `${tokenValue('monthly')} / ${value.monthlyTokens == null ? t('unlimited') : compact(value.monthlyTokens)}`]].map(([key, text]) => h(React.Fragment, { key }, h('dt', null, t(key)), h('dd', null, text))));
+              [['limitsActive', `${value.active ?? 0} / ${value.maxConcurrent ?? t('unlimited')}`], ['limitsDayUsed', `${costValue('daily')} / ${value.dailyUsd == null ? t('unlimited') : usd(value.dailyUsd)}`], ['limitsMonthUsed', `${costValue('monthly')} / ${value.monthlyUsd == null ? t('unlimited') : usd(value.monthlyUsd)}`]].map(([key, text]) => h(React.Fragment, { key }, h('dt', null, t(key)), h('dd', null, text))));
           }
 
           function workspaceView() {
@@ -2551,28 +2553,56 @@ brandingTab: '品牌外观', brandingTitle: '品牌标识', brandingNote: '自�
               member ? null : memberUrl ? h('a', { className: 'lanw-btn', 'data-member-entry': true, href: memberUrl, target: '_blank', rel: 'noopener noreferrer', referrerPolicy: 'no-referrer' }, t('enterMember')) : h('p', { className: 'lanw-help', role: 'status' }, t('memberEntryMissing')));
           }
 
+          function pricingView() {
+            const pricing = usageValue?.pricing ?? snapshot?.pricing ?? { revision: 0, models: [] };
+            const saved = list(pricing.models), fields = ['input', 'output', 'cacheRead', 'cacheWrite'];
+            const labels = { input: 'priceInput', output: 'priceOutput', cacheRead: 'priceCacheRead', cacheWrite: 'priceCacheWrite' };
+            const rows = modelGroups(adminRoutes).map(group => {
+              const first = group.variants[0]?.value ?? {};
+              return { provider: first.provider ?? group.key.split('\u0000')[0], model: first.model ?? group.key.split('\u0000')[1], providerName: group.providerName, modelName: group.modelName };
+            });
+            for (const rate of saved) if (!rows.some(row => row.provider === rate.provider && row.model === rate.model)) rows.push({ provider: rate.provider, model: rate.model, providerName: rate.provider, modelName: rate.model });
+            const rateOf = row => saved.find(rate => rate.provider === row.provider && rate.model === row.model) ?? {};
+            return h(Card, { title: t('pricingTitle'), className: 'lanw-pricing' },
+              h('p', { className: 'lanw-help' }, t('pricingNote')),
+              !rows.length && h('p', { className: 'lanw-help' }, t('pricingNoModels')),
+              form('admin.updatePricing', data => ({ expectedRevision: pricing.revision ?? 0, models: rows.map((row, index) => ({ provider: row.provider, model: row.model, ...Object.fromEntries(fields.map(key => [key, data.get(`model:${index}:${key}`) === '' ? null : Number(data.get(`model:${index}:${key}`))])) })) }),
+                h(React.Fragment, null,
+                  h('div', { className: 'lanw-stack' }, rows.map((row, index) => {
+                    const rate = rateOf(row);
+                    return h('div', { key: `${row.provider}/${row.model}`, className: 'lanw-card lanw-stack', 'data-price-model': `${row.provider}/${row.model}` },
+                      h('h3', null, `${row.providerName} · ${row.modelName}`),
+                      h('div', { className: 'lanw-stack' }, fields.map(key => h(Field, { key, label: t(labels[key]) }, h('input', { name: `model:${index}:${key}`, type: 'number', min: 0, step: 'any', inputMode: 'decimal', placeholder: t('priceUnset'), defaultValue: rate[key] ?? '', 'data-price-field': key, 'data-price-index': index })))));
+                  })),
+                  h('div', { className: 'lanw-row' }, actionButton(t('savePricing'), { type: 'submit', primary: true, 'data-save-pricing': true }))),
+                { id: 'lanw-pricing-form' }));
+          }
           function usageView() {
             const usage = usageValue;
             const rows = list(usage?.users);
             const pages = usage?.pages ?? 1, page = usage?.page ?? 0;
-          return h(Card, { className: 'lanw-usage', 'aria-busy': usageLoading },
-              h('div', { className: 'lanw-toolbar' }, h(Field, { label: t('searchAccounts') }, h('input', { type: 'search', 'data-usage-search': true, placeholder: t('searchAccounts'), value: usageQuery, onChange: event => { setUsageQuery(event.target.value); setUsagePage(0); } }))),
-              h('div', { className: 'lanw-account-filters' }, h('span', { className: 'lanw-help' }, usage ? `${usage.total ?? rows.length} ${t('accountRows')}` : t(usageProblem ? 'requestFailed' : 'loading')), h('div', { className: 'lanw-row', 'aria-label': t('accountStatus') }, ['all', 'enabled', 'disabled'].map(value => h(Button, { key: value, 'data-usage-filter': value, 'aria-pressed': usageFilter === value, onClick: () => { setUsageFilter(value); setUsagePage(0); } }, t(`filter${value[0].toUpperCase()}${value.slice(1)}`))))),
-              usageProblem && h('div', { role: 'alert', className: 'lanw-notice lanw-error' }, h('p', null, usageProblem), h(Button, { onClick: () => setUsageRetry(value => value + 1) }, t('retry'))),
-              usage?.unknown === true && h('p', { className: 'lanw-help', role: 'status' }, t('usageUnknown')),
-              rows.length ? h('div', { className: 'lanw-tablewrap' }, h('table', null,
-                h('caption', null, t('allTime')),
-                h('thead', null, h('tr', null, ['displayName', 'calls', 'inputTokens', 'outputTokens', 'totalTokens', 'unknownCalls'].map(key => h('th', { key, scope: 'col' }, t(key))))),
-                h('tbody', null, rows.map((row, index) => h('tr', { key: index },
-                  h('th', { scope: 'row' }, row.displayName || t('unknown')),
-                  ['calls', 'inputTokens', 'outputTokens', 'totalTokens', 'unknownCalls'].map(key => {
-                    const lowerBound = row[key] !== null && (row.incomplete && ['inputTokens', 'outputTokens', 'totalTokens'].includes(key) || row.unavailableSessions > 0 && ['calls', 'unknownCalls'].includes(key)) ? '≥ ' : '';
-                    return h('td', { key, 'aria-label': `${lowerBound}${number(row[key])}` }, `${lowerBound}${Number.isFinite(row[key]) ? new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(row[key]) : t('unknown')}`);
-                  }))))))
-                : h('p', { className: 'lanw-empty', role: 'status' }, t(!usage ? usageProblem ? 'requestFailed' : 'loading' : usageQuery.trim() || usageFilter !== 'all' ? 'noAccountMatches' : 'usageEmpty')),
-              h('div', { className: 'lanw-account-pagination', 'data-usage-pagination': true }, h('label', { className: 'lanw-model-size' }, h('span', null, t('accountPageSize')), h('select', { 'data-usage-page-size': true, 'aria-label': t('accountPageSize'), value: usagePageSize, onChange: event => { setUsagePageSize(Number(event.target.value)); setUsagePage(0); } }, [10, 20, 50].map(size => h('option', { value: size, key: size }, size)))), h(Pager, { page, pages, setPage: setUsagePage, disabled: usageLoading || isBusy })));
+            return h(React.Fragment, null,
+              user?.role === 'admin' && pricingView(),
+              h(Card, { className: 'lanw-usage', 'aria-busy': usageLoading },
+                h('div', { className: 'lanw-toolbar' }, h(Field, { label: t('searchAccounts') }, h('input', { type: 'search', 'data-usage-search': true, placeholder: t('searchAccounts'), value: usageQuery, onChange: event => { setUsageQuery(event.target.value); setUsagePage(0); } }))),
+                h('div', { className: 'lanw-account-filters' }, h('span', { className: 'lanw-help' }, usage ? `${usage.total ?? rows.length} ${t('accountRows')}` : t(usageProblem ? 'requestFailed' : 'loading')), h('div', { className: 'lanw-row', 'aria-label': t('accountStatus') }, ['all', 'enabled', 'disabled'].map(value => h(Button, { key: value, 'data-usage-filter': value, 'aria-pressed': usageFilter === value, onClick: () => { setUsageFilter(value); setUsagePage(0); } }, t(`filter${value[0].toUpperCase()}${value.slice(1)}`))))),
+                usageProblem && h('div', { role: 'alert', className: 'lanw-notice lanw-error' }, h('p', null, usageProblem), h(Button, { onClick: () => setUsageRetry(value => value + 1) }, t('retry'))),
+                usage?.unknown === true && h('p', { className: 'lanw-help', role: 'status' }, t('usageUnknown')),
+                rows.length ? h('div', { className: 'lanw-tablewrap' }, h('table', null,
+                  h('caption', null, t('allTime')),
+                  h('thead', null, h('tr', null, ['displayName', 'calls', 'costUsd', 'unknownCalls'].map(key => h('th', { key, scope: 'col' }, t(key))))),
+                  h('tbody', null, rows.map((row, index) => h('tr', { key: index },
+                    h('th', { scope: 'row' }, row.displayName || t('unknown')),
+                    ['calls', 'costUsd', 'unknownCalls'].map(key => {
+                      const isCost = key === 'costUsd';
+                      const lowerBound = row[key] !== null && (row.incomplete && isCost || row.unavailableSessions > 0 && ['calls', 'unknownCalls'].includes(key)) ? '≥ ' : '';
+                      const text = isCost ? usd(row[key]) : Number.isFinite(row[key]) ? new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(row[key]) : t('unknown');
+                      const exact = isCost ? (Number.isFinite(row[key]) ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(row[key]) : t('unknown')) : number(row[key]);
+                      return h('td', { key, 'aria-label': `${lowerBound}${exact}` }, `${lowerBound}${text}`);
+                    }))))))
+                  : h('p', { className: 'lanw-empty', role: 'status' }, t(!usage ? usageProblem ? 'requestFailed' : 'loading' : usageQuery.trim() || usageFilter !== 'all' ? 'noAccountMatches' : 'usageEmpty')),
+                h('div', { className: 'lanw-account-pagination', 'data-usage-pagination': true }, h('label', { className: 'lanw-model-size' }, h('span', null, t('accountPageSize')), h('select', { 'data-usage-page-size': true, 'aria-label': t('accountPageSize'), value: usagePageSize, onChange: event => { setUsagePageSize(Number(event.target.value)); setUsagePage(0); } }, [10, 20, 50].map(size => h('option', { value: size, key: size }, size)))), h(Pager, { page, pages, setPage: setUsagePage, disabled: usageLoading || isBusy }))));
           }
-
           function accountEditor() {
             if (accountPanel === 'bulk') {
               const members = bulkTicket?.items ?? Object.values(bulkSelection).filter(member => member.username).slice(0, 50), count = bulkTicket?.count ?? Object.keys(bulkSelection).length, draft = editorAccount;
@@ -2646,8 +2676,8 @@ brandingTab: '品牌外观', brandingTitle: '品牌标识', brandingNote: '自�
                     h(Field, { label: t('accountRole') }, h('select', { name: 'role', defaultValue: targetUser.role }, ['member', 'admin'].map(role => h('option', { value: role, key: role }, t(role === 'admin' ? 'adminRole' : 'memberRole'))))),
                     h('p', { className: 'lanw-help' }, t('roleNote')), h(Check, { label: t('disabled'), name: 'disabled', defaultChecked: targetUser.disabled === true }), h('p', { className: 'lanw-help' }, t('accountNote')))), { id: 'lanw-account-access-form', hidden: ['limits', 'security'].includes(accountAccessTab), onSuccess: close }),
                 h('section', { id: 'lanw-access-limits', 'data-access-panel': 'limits', hidden: accountAccessTab !== 'limits', className: 'lanw-policy-pane' }, detailNotice('usage'), h('p', { className: 'lanw-help' }, t('limitsNote')), limitsUsage(targetUser.limits),
-                  form('admin.updateLimits', data => ({ userId: targetUser.id, expectedRevision: targetUser.limits?.revision ?? 0, ...Object.fromEntries(['maxConcurrent', 'dailyTokens', 'monthlyTokens'].map(key => [key, data.get(key) === '' ? null : Number(data.get(key))])) }),
-                    h('div', { className: 'lanw-stack' }, ['maxConcurrent', 'dailyTokens', 'monthlyTokens'].map(key => h(Field, { key, label: t(key), description: t(`${key}Note`) }, h('input', { name: key, type: 'number', min: 0, step: 1, placeholder: t('unlimited'), defaultValue: targetUser.limits?.[key] ?? '', 'data-limit-field': key }))),
+                  form('admin.updateLimits', data => ({ userId: targetUser.id, expectedRevision: targetUser.limits?.revision ?? 0, ...Object.fromEntries(['maxConcurrent', 'dailyUsd', 'monthlyUsd'].map(key => [key, data.get(key) === '' ? null : Number(data.get(key))])) }),
+                    h('div', { className: 'lanw-stack' }, ['maxConcurrent', 'dailyUsd', 'monthlyUsd'].map(key => h(Field, { key, label: t(key), description: t(`${key}Note`) }, h('input', { name: key, type: 'number', min: 0, step: key === 'maxConcurrent' ? 1 : 'any', inputMode: key === 'maxConcurrent' ? 'numeric' : 'decimal', placeholder: t('unlimited'), defaultValue: targetUser.limits?.[key] ?? '', 'data-limit-field': key }))),
                       h('p', { className: 'lanw-help' }, t('limitsUnknown'))), { id: 'lanw-account-limits-form' })),
                 h('section', { id: 'lanw-access-security', 'data-access-panel': 'security', hidden: accountAccessTab !== 'security', className: 'lanw-policy-pane lanw-danger', 'data-password-danger': true },
                   h('div', null, form('admin.resetPassword', data => ({ userId: targetUser.id, password: data.get('password') }), h(React.Fragment, null,
@@ -2853,7 +2883,7 @@ brandingTab: '品牌外观', brandingTitle: '品牌标识', brandingNote: '自�
           dispose.open = () => publish(true);
           return dispose;
         }
-        if (window.__DSH_LAN_MEMBER__) return require('@sunbigfly/dsh-multi-user-service/member-client').apply(ctx, { WorkspaceSection: Workspace, installWorkspace });
+        if (window.__DSH_LAN_MEMBER__) return require('dsh-users-manage/member-client').apply(ctx, { WorkspaceSection: Workspace, installWorkspace });
         ctx.effect(() => installWorkspace(Workspace));
       },
     };

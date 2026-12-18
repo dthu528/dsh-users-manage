@@ -109,7 +109,7 @@ test('one running Host: a lan-member Peer reads and is denied through the origin
     await denied(host.stream('alice', 'session/follow', { request: { address: { kind: 'session', sessionId: 'bob-session' }, throughSeq: -1 } }), 'session/follow');
     // The denial is about the address, not about the member: her own page is served.
     const own = await host.rpc('alice', 'session/page', { request: { address: { kind: 'session', sessionId: 'alice-session' }, throughSeq: -1 } });
-    assert.deepEqual(Object.keys(own).sort(), ['hasMore', 'records']);
+    assert.deepEqual(Object.keys(own).sort(), ['cursor', 'hasMore', 'records']);
   });
 });
 

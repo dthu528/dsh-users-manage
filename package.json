@@ -1,13 +1,13 @@
 {
-  "name": "@sunbigfly/dsh-multi-user-service",
-  "version": "0.1.1",
+  "name": "dsh-users-manage",
+  "version": "0.1.0",
   "private": false,
   "type": "module",
   "description": "Server-side multi-user extension for DSH: individual accounts, per-user permissions, private conversations and files, and usage and concurrency limits on one shared server.",
   "license": "MIT",
   "engines": {
-    "node": ">=22",
-    "dsh": "0.2.1-rc.2"
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "^0.3.0-rc.2"
   },
   "exports": {
     ".": "./index.js",
@@ -51,6 +51,7 @@
     "ops/*.timer",
     "ops/*.vbs",
     "README.md",
+    "README.zh-CN.md",
     "CONTRACT.md",
     "LICENSE",
     "docs/store-verification.md",
@@ -62,9 +63,9 @@
     "release:index": "node scripts/build-market-index.mjs"
   },
   "dependencies": {
-    "@deepseek-ai/cordis": "4.0.5",
-    "@deepseek-ai/dsh-api-gateway": "0.2.1-rc.2",
-    "@deepseek-ai/schemastery": "3.18.5",
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-api-gateway": "0.3.0-rc.2",
+    "@deepseek-ai/schemastery": "~3.20.0",
     "smol-toml": "1.9.1",
     "ws": "^8.21.3",
     "zod": "4.6.7"
@@ -83,25 +84,24 @@
       ]
     },
     "compatibility": {
-      "dsh": "0.2.1-rc.2",
-      "node": ">=22",
+      "dsh": "^0.3.0-rc.2",
+      "node": "^24.22.3 || >=26.13.1",
       "profiles": [
         "web"
       ],
       "dshReleases": {
-        "0.2.1-rc.1": "unknown",
-        "0.2.1-rc.2": "compatible",
-        "0.2.1-rc.3": "unknown"
+        "0.3.0-rc.1": "unknown",
+        "0.3.0-rc.2": "compatible"
       }
     }
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/sunbigfly/dsh-multi-user-service.git"
+    "url": "https://github.com/dthu528/dsh-users-manage.git"
   },
-  "homepage": "https://github.com/sunbigfly/dsh-multi-user-service#readme",
+  "homepage": "https://github.com/dthu528/dsh-users-manage#readme",
   "bugs": {
-    "url": "https://github.com/sunbigfly/dsh-multi-user-service/issues"
+    "url": "https://github.com/dthu528/dsh-users-manage/issues"
   },
   "keywords": [
     "dsh",

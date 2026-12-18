@@ -3,16 +3,17 @@ import { open, realpath, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve, relative, isAbsolute, extname, posix } from 'node:path';
 import { once } from 'node:events';
+import { Readable } from 'node:stream';
 import { ADMINISTRATOR_DESKTOP_FETCH } from './desktop.mjs';
 import { createMemberMux } from './mux.mjs';
 import { memberLoginDocument, LOGIN_CSP } from './login-document.mjs';
-import { mountAdministratorEntry } from './administrator-entry.mjs';
+import { createAdministratorEntry } from './administrator-entry.mjs';
 import { assertServicePluginChange, servicePluginInventory } from './plugin-management.mjs';
 import { memberBootRows, memberClientGraph, isBootRow, renderMemberIndexInjections } from './member-boot.mjs';
 import { memberPath, memberSessionCwd, memberSettingsChangeAllowed } from './access.mjs';
 import { createMemberWorkspace, listMemberDirectory, listMemberWorkspaces, nextSessionDirectory, readArchivedSessions, renameMemberWorkspace, setMemberSessionArchived } from './workspaces.mjs';
 
-const AUTH_BYTES = 32 * 1024, FACADE_BYTES = 192 * 1024, REQUEST_BYTES = 1024 * 1024, RESPONSE_BYTES = 16 * 1024 * 1024;
+const AUTH_BYTES = 32 * 1024, FACADE_BYTES = 192 * 1024, REQUEST_BYTES = 1024 * 1024, UPLOAD_BYTES = 96 * 1024 * 1024, RESPONSE_BYTES = 16 * 1024 * 1024;
 const IO_TIMEOUT_MS = 15_000;
 const PENDING_CWD_MS = 60_000;
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -313,7 +314,7 @@ export async function createMemberCarrier(ctx, { auth, frontendDist, memberOrigi
   // catalog, the agent presets and the permission catalog describe the Host
   // installation, never a person's data. They are answered for the member on the
   // Host's own authority; everything else still goes through the member Peer.
-  const CATALOG_ENDPOINTS = new Set(['session/modelCatalog', 'agentPresets/list', 'permissionPresets/catalog', 'llm/listProviders', 'llm/listConfigurableProviders', 'llm/discoverModels', 'settings/describe']);
+  const CATALOG_ENDPOINTS = new Set(['models/catalog', 'agentPresets/list', 'permissionPresets/catalog', 'llm/listProviders', 'llm/listConfigurableProviders', 'llm/discoverModels', 'settings/describe']);
   // Host installation inventory: module names, versions and enabled state, no
   // configuration. Members consume it read-only; LAN administrators retain
   // the Host's actual management capability and use the native manager below.
@@ -330,10 +331,32 @@ export async function createMemberCarrier(ctx, { auth, frontendDist, memberOrigi
   // Sessions. An owner task would otherwise let a member rewrite the prompt an
   // owner Agent runs with the full Host toolset.
   const HOST_SURFACE_ENDPOINTS = new Set([
-    'schedule/catalog', 'schedule/changed', 'schedule/delete', 'schedule/history',
-    'schedule/list', 'schedule/update',
+    'schedule/catalog', 'schedule/create', 'schedule/deleteInactive', 'schedule/deliveryLimits',
+    'schedule/edit', 'schedule/history', 'schedule/list', 'schedule/run', 'schedule/view',
   ]);
-  const SCHEDULE_SESSION_ENDPOINTS = new Set(['schedule/delete', 'schedule/history', 'schedule/list', 'schedule/update']);
+  const SCHEDULE_TASK_ENDPOINTS = new Set(['schedule/history', 'schedule/run', 'schedule/edit', 'schedule/view']);
+  const ownSessionIds = current => new Set(typeof ownership?.sessionIdsOf === 'function' ? ownership.sessionIdsOf(current.user.id) : []);
+  const previewSessionIds = current => {
+    const ids = new Set();
+    if (current.user.role === 'admin' && previews?.leases) for (const lease of previews.leases.values()) {
+      if (lease.adminId === current.user.id && lease.expiresAt > Date.now() && (previews.valid ? previews.valid(lease) : true)) ids.add(lease.sessionId);
+    }
+    return ids;
+  };
+  const scheduleEntryOwned = (entry, own) => Boolean(entry && typeof entry === 'object' && (
+    (entry.target && entry.target.kind !== 'new' && typeof entry.target.sessionId === 'string' && own.has(entry.target.sessionId))
+    || (Array.isArray(entry.involvedSessionIds) && entry.involvedSessionIds.some(id => own.has(id)))
+    || (typeof entry.sessionId === 'string' && own.has(entry.sessionId))
+  ));
+  const ownerScheduleCatalog = async () => {
+    const body = JSON.stringify({ type: 'client-request', method: 'schedule/catalog', rpcId: 'lan-member-schedule-catalog', payload: { args: {} } });
+    const response = await api.fetch(new Request(new URL('/api/schedule/catalog', origin), { method: 'POST', headers: { 'content-type': 'application/json' }, body }), await catalogAuthority());
+    let parsed;
+    try { parsed = await response.json(); } catch { parsed = undefined; }
+    const value = parsed?.result?.value;
+    if (!response.ok || parsed?.result?.ok !== true || !Array.isArray(value)) bad('MEMBER_SCHEDULE_DENIED', 'Scheduled tasks are unavailable', 503);
+    return value;
+  };
   // Members consume configured providers; provider administration stays on
   // the Host. Native UI preferences remain available to the member frontend.
   const MODEL_SETTINGS_ENDPOINTS = new Set(['settings/update', 'settings/mutate']);
@@ -391,7 +414,7 @@ async function dispatchApi(request, url, endpoint, current, peer) {
     const target = new URL(url.href);
     target.pathname = `/api${url.pathname.slice('/lan/api'.length)}`;
     const mode = api.requestBodyMode({ method: request.method, url: target });
-    let payload = mode === 'streaming' ? undefined : await bodyBytes(request, REQUEST_BYTES);
+    let payload = mode === 'streaming' ? undefined : await bodyBytes(request, endpoint === 'fileUploads/upload' ? UPLOAD_BYTES : REQUEST_BYTES);
     let pending;
     const adminConfiguration = current.user.role === 'admin' && ADMIN_CONFIGURATION_ENDPOINTS.has(endpoint);
     const adminPlugins = current.user.role === 'admin' && ADMIN_PLUGIN_ENDPOINTS.has(endpoint);
@@ -516,13 +539,22 @@ async function dispatchApi(request, url, endpoint, current, peer) {
         if (typeof adopted !== 'string') pendingCwds.set(cwd, { ...pending, at: Date.now() });
       }
     }
-    if (SCHEDULE_SESSION_ENDPOINTS.has(endpoint)) {
-      const sessionId = envelopeOf(payload)?.payload?.args?.request?.sessionId;
-      const owner = typeof ownership?.ownerOf === 'function' ? ownership.ownerOf(sessionId) : undefined;
-      // A conversation preview includes stored reminder reads, never task
-      // mutation. Reuse the exact login-bound lease used by the file reader.
-      const previewRead = endpoint === 'schedule/list' && typeof sessionId === 'string' && typeof previews?.fileRoot(peer?.principal, sessionId) === 'string';
-      if (owner !== current.user.id && !previewRead) bad('MEMBER_SCHEDULE_DENIED', 'Only owned sessions allow reminder management; previews are read-only', 403);
+    if (endpoint === 'schedule/deleteInactive') bad('MEMBER_SCHEDULE_DENIED', 'Only owned sessions allow reminder management', 403);
+    if (endpoint === 'schedule/create') {
+      const request = envelopeOf(payload)?.payload?.args?.request;
+      const target = request?.target ?? { kind: 'new_once' };
+      if (target?.kind !== 'session' || !ownSessionIds(current).has(target.sessionId)) bad('MEMBER_SCHEDULE_DENIED', 'Only owned sessions allow reminder management', 403);
+    }
+    if (SCHEDULE_TASK_ENDPOINTS.has(endpoint)) {
+      const request = envelopeOf(payload)?.payload?.args?.request;
+      const own = ownSessionIds(current);
+      const tasks = await ownerScheduleCatalog();
+      const task = Array.isArray(tasks) ? tasks.find(entry => entry?.id === request?.id) : undefined;
+      if (!task || !scheduleEntryOwned(task, own)) bad('MEMBER_SCHEDULE_DENIED', 'Only owned sessions allow reminder management; previews are read-only', 403);
+      if (endpoint === 'schedule/edit') {
+        const patch = request?.patch;
+        if (patch?.target !== undefined && !(patch.target?.kind === 'session' && own.has(patch.target.sessionId))) bad('MEMBER_SCHEDULE_DENIED', 'Only owned sessions allow reminder management', 403);
+      }
     }
     let modelSettings = false;
     if (MODEL_SETTINGS_ENDPOINTS.has(endpoint) && !adminConfiguration) {
@@ -542,10 +574,11 @@ async function dispatchApi(request, url, endpoint, current, peer) {
     // Host's authority while keeping every id in a member-scoped registry — an
     // id this member never uploaded stays invisible.
     let attachment = false;
-    if (endpoint === 'session/uploadFileBinary') {
-      // An upload is only ever against the member's own Session; the target URL
-      // keeps its query, so the session identity is read from there.
-      const sessionId = target.searchParams.get('sessionId');
+    if (endpoint === 'session/uploadFileBinary' || endpoint === 'fileUploads/upload') {
+      // An upload is only ever against the member's own Session; the raw route
+      // carries it in the query, the Remote call in its Agent-scoped argument.
+      const args = envelopeOf(payload)?.payload?.args;
+      const sessionId = endpoint === 'session/uploadFileBinary' ? target.searchParams.get('sessionId') : (args?.agentId ?? args?.sessionId ?? args?.request?.sessionId);
       const owner = typeof ownership?.ownerOf === 'function' ? ownership.ownerOf(sessionId) : undefined;
       if (owner !== current.user.id) bad('MEMBER_UPLOAD_DENIED', 'Members may only upload into their own session', 403);
       attachment = true;
@@ -606,7 +639,7 @@ async function dispatchApi(request, url, endpoint, current, peer) {
       if (current.user.role !== 'admin' && body?.result?.value && typeof body.result.value === 'object') delete body.result.value.managementAvailable;
       return json(body, response.status);
     }
-    if (endpoint === 'session/modelCatalog' && response.ok && models) {
+    if (endpoint === 'models/catalog' && response.ok && models) {
       const body = await response.json();
       if (body?.result?.ok) body.result.value = models.catalog(current.user.id, body.result.value);
       return json(body, response.status);
@@ -621,7 +654,7 @@ async function dispatchApi(request, url, endpoint, current, peer) {
       if (body?.result?.ok) body.result.value.namespaces = body.result.value.namespaces.filter(row => /^ui(?:[-_.]|$)/.test(row.ns));
       return json(body, response.status);
     }
-    if (attachment && endpoint === 'session/uploadFileBinary' && response.ok) {
+    if (attachment && (endpoint === 'session/uploadFileBinary' || endpoint === 'fileUploads/upload') && response.ok) {
       // Publish upload success only after its server-private access receipt is
       // durable. File bytes remain in the native Host attachment store.
       const body = await response.clone().json();
@@ -636,16 +669,24 @@ async function dispatchApi(request, url, endpoint, current, peer) {
     }
     if (endpoint === 'schedule/catalog' && response.ok) {
       // Fail closed: a catalog this carrier cannot filter is never passed on.
-      let body;
-      try { body = JSON.parse(await response.text()); } catch { body = undefined; }
-      const items = body?.result?.value;
+      const body = await response.json().catch(() => undefined);
       if (body?.result?.ok === false) return json(body, response.status);
+      const items = body?.result?.value;
       if (!Array.isArray(items)) bad('MEMBER_SCHEDULE_DENIED', 'Scheduled tasks are unavailable', 503);
-      const own = new Set(typeof ownership?.sessionIdsOf === 'function' ? ownership.sessionIdsOf(current.user.id) : []);
-      body.result.value = items.filter(item => own.has(item?.sessionId));
-      const headers = new Headers(response.headers);
-      headers.delete('content-length'); headers.delete('etag');
-      return new Response(JSON.stringify(body), { status: response.status, headers });
+      body.result.value = items.filter(item => scheduleEntryOwned(item, ownSessionIds(current)));
+      return json(body, response.status);
+    }
+    if (endpoint === 'schedule/list' && response.ok) {
+      const body = await response.json().catch(() => undefined);
+      if (body?.result?.ok === false) return json(body, response.status);
+      const value = body?.result?.value;
+      if (!value || !Array.isArray(value.items)) bad('MEMBER_SCHEDULE_DENIED', 'Scheduled tasks are unavailable', 503);
+      const allowed = ownSessionIds(current);
+      for (const id of previewSessionIds(current)) allowed.add(id);
+      value.items = value.items.filter(item => scheduleEntryOwned(item, allowed));
+      value.shown = value.items.length;
+      value.total = value.items.length;
+      return json(body, response.status);
     }
     if (endpoint === 'session/list' && response.ok) {
       // Archived conversations are dropped here as well: the client groups the
@@ -769,12 +810,13 @@ async function dispatchApi(request, url, endpoint, current, peer) {
           { kind: 'html', placement: 'head', html: '<base href="/lan/">' },
           { kind: 'html', placement: 'head', html: memberScript(current.user, current.session.csrf, policy) },
         ];
-        for (const row of ctx.webServer.collectIndexInjections()) {
+        for (const row of ctx.webServer.collectIndexInjections(peer)) {
           if (isBootRow(row) || (row?.kind === 'global' && row.name === '__DSH_REMOTE_ACCESS__')) continue;
           rows.push(row);
         }
         if (current.user.role === 'admin') rows.push({ kind: 'script', placement: 'head', text: ADMINISTRATOR_DESKTOP_FETCH });
-        rows.push(...memberBootRows(memberClientGraph(ctx.clientModules.graph(), current.user.role === 'admin')));
+        const graph = ctx.clientModules.graphFor?.(peer.principal) ?? ctx.clientModules.graph();
+        rows.push(...memberBootRows(memberClientGraph(graph, current.user.role === 'admin')));
         // The member document is rooted at `/lan/`, so the owner's own `<base>`
         // rows must not survive next to the member base row.
         // Manifest fetches omit cookies by default, even on the same origin.
@@ -791,7 +833,7 @@ async function dispatchApi(request, url, endpoint, current, peer) {
         const response = await ctx.clientModules.fetchBundle(canonical(request, url));
         if (response.ok && /(?:java|ecma)script/i.test(response.headers.get('content-type') || '') && request.method !== 'HEAD') {
           const source = await response.text();
-          if (source.includes("id: '@sunbigfly/dsh-multi-user-service'") && !/id\s*:\s*['"]@sunbigfly\/dsh-multi-user-service\/member-client['"]/.test(source)) {
+          if (source.includes("id: 'dsh-users-manage'") && !/id\s*:\s*['"]dsh-users-manage\/member-client['"]/.test(source)) {
             const memberSource = await readFile(fileURLToPath(new URL('../native-client.js', import.meta.url)), 'utf8');
             const headers = new Headers(response.headers); headers.delete('content-length'); headers.delete('etag');
             headers.set('cache-control', 'no-store, private');
@@ -923,8 +965,8 @@ export async function mountMemberCarrier(ctx, options = {}, dependencies = {}) {
   catch (error) { await carrier.close(); throw error; }
   const registrations = [];
   try {
-    registrations.push(mountAdministratorEntry(ctx.webServer, options.auth, options.brandingSnapshot));
-    registrations.push(ctx.webServer.register({ kind: 'prefix', path: '/lan', handler: async (req, res) => {
+    registrations.push(ctx.on('webserver/request', createAdministratorEntry(options.auth)));
+    registrations.push(ctx.webServer.register({ kind: 'prefix', path: '/lan', auth: 'anonymous', handler: async (req, res) => {
       const control = new AbortController();
       const aborted = () => control.abort(new Error('Member HTTP disconnected'));
       req.once('aborted', aborted); res.once('close', aborted);
@@ -937,10 +979,12 @@ export async function mountMemberCarrier(ctx, options = {}, dependencies = {}) {
         const mutation = !['GET', 'HEAD'].includes(req.method);
         if (!ownerBridge) options.auth.trust(headers, { mutation });
         const length = headers.get('content-length');
-        const max = ownerBridge || url.pathname === '/lan/api/lan-workspace' ? FACADE_BYTES : ['/lan/auth', '/lan/admin/auth'].includes(url.pathname) ? AUTH_BYTES : REQUEST_BYTES;
-        if (length !== null && (!/^\d+$/.test(length) || Number(length) > max)) bad('BODY_TOO_LARGE', 'Member request is too large', 413);
+        const streamUpload = url.pathname === '/lan/api/session/uploadFileBinary' && req.method === 'POST';
+        const uploadJson = url.pathname === '/lan/api/fileUploads/upload';
+        const max = ownerBridge || url.pathname === '/lan/api/lan-workspace' ? FACADE_BYTES : uploadJson ? UPLOAD_BYTES : ['/lan/auth', '/lan/admin/auth'].includes(url.pathname) ? AUTH_BYTES : REQUEST_BYTES;
+        if (!streamUpload && length !== null && (!/^\d+$/.test(length) || Number(length) > max)) bad('BODY_TOO_LARGE', 'Member request is too large', 413);
         let body;
-        if (mutation) {
+        if (mutation && !streamUpload) {
           const chunks = []; let bytes = 0;
           const deadline = Date.now() + IO_TIMEOUT_MS;
           const iterator = req[Symbol.asyncIterator]();
@@ -953,12 +997,12 @@ export async function mountMemberCarrier(ctx, options = {}, dependencies = {}) {
           }
           body = Buffer.concat(chunks, bytes);
         }
-        const request = new Request(url, { method: req.method, headers, signal: control.signal, ...(body === undefined ? {} : { body }) });
+        const request = new Request(url, { method: req.method, headers, signal: control.signal, ...(streamUpload ? { body: Readable.toWeb(req), duplex: 'half' } : body === undefined ? {} : { body }) });
         await sendNode(await carrier.handle(request), res, control.signal);
       } catch (error) { if (!res.headersSent) await sendNode(errorResponse(error), res, control.signal); else res.destroy(); }
       finally { req.off('aborted', aborted); res.off('close', aborted); }
     } }));
-    registrations.push(ctx.webServer.registerUpgrade({ path: '/lan/api/remote.mux', handler: async (req, socket, head) => {
+    registrations.push(ctx.webServer.registerUpgrade({ path: '/lan/api/remote.mux', auth: 'anonymous', handler: async (req, socket, head) => {
       try {
         const request = new Request(nodeUrl(req, options.memberOrigin), { method: req.method, headers: nodeHeaders(req) });
         const { peer, authenticate } = await carrier.admitUpgrade(request);

@@ -5,10 +5,8 @@ import { Readable } from 'node:stream';
 export function installAdministratorDesktop(webReceiver, connectionReceiver) {
   const web = webReceiver[Symbol.for('cordis.original')] ?? webReceiver;
   const connection = connectionReceiver[Symbol.for('cordis.original')] ?? connectionReceiver;
-  const admitted = new WeakSet(), original = connection.requestRejection;
-  const descriptor = Object.getOwnPropertyDescriptor(connection, 'requestRejection');
-  const wrapper = function(request) { return admitted.has(request) ? undefined : original.call(this, request); };
-  connection.requestRejection = wrapper;
+  const ownerPeer = () => connection?.browserPeer ?? (typeof connection?.createPeer === 'function'
+    ? connection.createPeer({ principal: { kind: 'owner' }, interactions: 'answer' }) : undefined);
   return {
     async serve(request, user) {
       if (user.role !== 'admin') return new Response('Administrator required', { status: 403 });
@@ -36,13 +34,19 @@ export function installAdministratorDesktop(webReceiver, connectionReceiver) {
       const headers = new Headers({ 'cache-control': 'no-store, private' });
       let body;
       const res = { statusCode: 200, setHeader(name, value) { headers.set(name, String(value)); }, end(value) { body = value; } };
-      admitted.add(req);
-      try { await route.handler(req, res); }
-      finally { admitted.delete(req); req.destroy(); }
+      try {
+        if (route.resource) {
+          const response = await route.resource(new Request(`http://localhost${path}${url.search}`, { method: req.method, headers: request.headers }), ownerPeer());
+          const resultHeaders = new Headers(response.headers); resultHeaders.delete('set-cookie');
+          return new Response(request.method === 'HEAD' ? null : await response.arrayBuffer(), { status: response.status, headers: resultHeaders });
+        }
+        await route.handler(req, res, ownerPeer());
+      }
+      finally { req.destroy(); }
       headers.delete('set-cookie');
       return new Response(request.method === 'HEAD' ? null : body ?? null, { status: res.statusCode, headers });
     },
-    dispose() { if (connection.requestRejection === wrapper) { if (descriptor) Object.defineProperty(connection, 'requestRejection', descriptor); else delete connection.requestRejection; } },
+    dispose() {},
   };
 }
 

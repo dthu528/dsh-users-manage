@@ -10,14 +10,19 @@ const text = file => fs.readFile(path.join(root, file), 'utf8');
 
 test('bundle manifest exports shipped runtime, localized display metadata and an original icon', async () => {
   const pkg = JSON.parse(await text('package.json'));
-  assert.equal(pkg.name, '@sunbigfly/dsh-multi-user-service');
+  assert.equal(pkg.name, 'dsh-users-manage');
+  const lock = JSON.parse(await text('package-lock.json'));
+  for (const meta of [lock, lock.packages['']]) {
+    assert.equal(meta.name, pkg.name);
+    assert.equal(meta.version, pkg.version);
+  }
   assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml');
   assert.equal(pkg.dsh.client.platform, 'web');
   assert.equal(pkg.dsh.client.immediately, true);
   for (const key of ['.', './client', './icon', './locale/*.json', './cli-tools', './cli-tools/icon', './cli-tools/locale/*.json', './tool-origins/icon', './tool-origins/locale/*.json']) assert.equal(typeof pkg.exports[key], 'string');
   assert.equal(pkg.scripts.preinstall, undefined);
   assert.equal(pkg.scripts.postinstall, undefined);
-  for (const file of ['index.js', 'http.js', 'domain-store.js', 'client.js', 'core/service.js', 'core/validation.js', 'core/errors.js', 'core/lifecycle.js', 'core/store.js', 'cordis.patch.yml', 'locale/en.json', 'locale/zh.json', 'assets/logo-icon.png', 'README.md', 'CONTRACT.md', 'LICENSE']) {
+  for (const file of ['index.js', 'http.js', 'domain-store.js', 'client.js', 'core/service.js', 'core/validation.js', 'core/errors.js', 'core/lifecycle.js', 'core/store.js', 'cordis.patch.yml', 'locale/en.json', 'locale/zh.json', 'assets/logo-icon.png', 'README.md', 'README.zh-CN.md', 'CONTRACT.md', 'LICENSE']) {
     assert.ok((await fs.stat(path.join(root, file))).isFile(), file);
     assert.ok(pkg.files.some(pattern => pattern === file || pattern === 'core/*.js' && file.startsWith('core/') || pattern === 'locale/*.json' && file.startsWith('locale/')), `not in distribution: ${file}`);
   }
@@ -46,7 +51,7 @@ test('bundle manifest exports shipped runtime, localized display metadata and an
 test('client is a classic JavaScript bundle that parses without loading or emulating the DOM', async () => {
   const source = await text('client.js');
   assert.doesNotThrow(() => new vm.Script(source, { filename: 'client.js' }));
-  assert.match(source, /@sunbigfly\/dsh-multi-user-service/);
+  assert.match(source, /dsh-users-manage/);
   assert.deepEqual([...source.matchAll(/require\(['"](@deepseek-ai\/[^'"]+)/g)].map(match => match[1]), ['@deepseek-ai/dsh-client-ui-primitives']);
   assert.equal(/document\.body\.(?:append|insert)|innerHTML\s*=|dangerouslySetInnerHTML/.test(source), false);
   assert.equal(/sessionStorage|document\.cookie/.test(source), false);
@@ -63,19 +68,19 @@ test('patch only inserts its additive pilot without overriding existing profile 
   assert.match(patch, /id: multi-user-service/);
   assert.match(patch, /- id: tools\n  inject:\n    - lanToolOrigins\n/);
   assert.deepEqual([...patch.matchAll(/name: '([^']+)'/g)].map(match => match[1]), [
-    '@sunbigfly/dsh-multi-user-service/tool-origins', '@sunbigfly/dsh-multi-user-service', '@sunbigfly/dsh-multi-user-service/cli-tools',
+    'dsh-users-manage/tool-origins', 'dsh-users-manage', 'dsh-users-manage/cli-tools',
   ]);
   assert.equal(/override:|disabled:|!!js|\binclude:/.test(patch), false);
 });
 
 test('marketplace compatibility only authorizes the verified full DSH release', async () => {
   const pkg = JSON.parse(await text('package.json'));
-  assert.equal(pkg.engines.dsh, '0.2.1-rc.2');
+  assert.equal(pkg.engines.dsh, '^0.3.0-rc.2');
   assert.equal(pkg.dsh.compatibility.dsh, pkg.engines.dsh);
   assert.equal(pkg.dsh.compatibility.node, pkg.engines.node);
   assert.deepEqual(pkg.dsh.compatibility.profiles, ['web']);
   assert.deepEqual(pkg.dsh.compatibility.dshReleases, {
-    '0.2.1-rc.1': 'unknown', '0.2.1-rc.2': 'compatible', '0.2.1-rc.3': 'unknown',
+    '0.3.0-rc.1': 'unknown', '0.3.0-rc.2': 'compatible',
   });
   assert.ok(pkg.files.includes('docs/store-verification.md'));
   assert.match(await text('docs/store-verification.md'), /Patch service injection requires an explicit supported additive contract/);

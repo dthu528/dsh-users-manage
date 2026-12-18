@@ -12,7 +12,7 @@ export function nativeMemberSessions({ ctx, ownership, runtime }) {
     const wrapper = function(options) {
       const userId = ownership.ownerOf?.(options?.resumeSessionId ?? options?.sessionId)
         ?? ownership.bindingForCwd(options?.meta?.cwd)?.userId
-        ?? ownership.ownerOf?.(options?.parentAgent?.id);
+        ?? ownership.ownerOf?.(options?.ownerAgent?.id ?? options?.parentAgent?.id);
       if (closing && userId) return Promise.reject(new Error('Member Agent service is closing'));
       const entry = { userId };
       entry.promise = (async () => {

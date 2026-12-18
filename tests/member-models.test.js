@@ -116,6 +116,7 @@ async function nativeFixture(t, { thinkingDefault = 'high' } = {}) {
     ctx.llm.registerAdapter(['fixture'], new Adapter());
   } });
   await fiber.await(); t.after(() => fiber.dispose());
+  root.provide('sessionProjections', { register() { return Promise.resolve({ stateOf: () => null, dispose: async () => {} }); }, stateOf: () => null });
   const agentsFiber = root.plugin((await load('dsh-agent')).default); await agentsFiber.await();
   t.after(() => agentsFiber.dispose());
   const ctx = { llm, agents: root.get('agents'), get: () => undefined };
@@ -223,9 +224,11 @@ test('native catalogs expose only each account model and reasoning grants', { sk
 test('new native Sessions inherit the resolved host default and retain an allowed existing choice', { skip: !modules, timeout: 30000 }, async t => {
   const f = await nativeFixture(t), selections = [];
   await updateAccount(f.core, { action: 'admin.updateUser', userId: f.users.alice, modelAccess: 'inherit' }, f.admin);
-  let next;
-  f.ctx.get = name => name === 'agentDefaultModel' ? { currentSelection: () => ({ provider: 'fixture', model: 'think' }) } : name === 'sessionProjections' ? { stateOf: () => ({ next }) } : undefined;
-  const controller = { agents: { selectForNextRequest: (_, choice) => selections.push(choice) } }, agent = f.agents.get('session-alice');
+  let next = null;
+  f.ctx.get = name => name === 'agentDefaultModel' ? { currentSelection: () => ({ provider: 'fixture', model: 'think' }) } : undefined;
+  const agent = f.agents.get('session-alice');
+  agent.model = { recordedSelection: () => next, select: choice => selections.push(choice) };
+  const controller = {};
   await f.models.initialize(agent, controller);
   assert.deepEqual(selections, [{ provider: 'fixture', model: 'think', reasoningEffort: 'high' }]);
   next = { provider: 'fixture', model: 'think', reasoningEffort: 'low' };

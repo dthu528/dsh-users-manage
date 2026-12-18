@@ -18,3 +18,6 @@ __pycache__/
 /ACCEPTANCE.md
 /GOAL.md
 /GOAL-STATUS.md
+
+test-contract.log
+dsh-member-execution-*/

@@ -55,7 +55,7 @@ dsh-lan
 
 管理员可在 DSH 原生「插件」页查看宿主可管理的 profile，添加插件、启停和卸载均复用原生管理器及其保护规则。局域网接口逐次校验管理员身份和 CSRF，仅转发已知插件管理方法；普通成员只读取插件清单，不能管理宿主插件。宿主未提供可管理 profile 时仍保留原生不可用状态。
 
-账号编辑中的「用量与并发」可设置并发 Agent 任务数、每日与每月 tokens 上限。留空不限，0 暂停新任务，现有账号默认不限。主 Agent、子 Agent 和计划任务的运行计入并发；tokens 按北京时间自然日/月回读原生日志，包括重试、压缩和子 Agent，已有消息的重复提交保持幂等。设置 token 上限时，相关周期有未知用量或日志不可读会暂停新请求，避免把未知值当作零。到达上限拒绝新请求；正在执行的请求完成后结算，因此最终用量可能超过上限，不预估或强行截断在途请求。修改额度不会撤销现有执行。成员可在「我的账号」页查看自己的额度与周期用量。
+管理员在「用量统计」页按模型分别填写输入、输出、缓存读取、缓存写入四个价格（单位：美元 / 百万 tokens），并点击「保存价格」；留空表示未配置。每个产生用量的模型都必须配置完整四项价格，否则相关费用视为未知。账号编辑中的「用量与并发」可设置并发 Agent 任务数、每日与每月美元费用上限（USD）。留空不限，0 暂停新任务，现有账号默认不限。主 Agent、子 Agent 和计划任务的运行计入并发；用量按北京时间自然日/月回读原生日志，包括重试、压缩和子 Agent，并按输入、输出、缓存读、缓存写四类 token 分别计费，已有消息的重复提交保持幂等。设置费用上限时，相关周期有未知用量、日志不可读或价格未配置完整会暂停新请求，避免把未知值当作零。到达上限拒绝新请求；正在执行的请求完成后结算，因此最终用量可能超过上限，不预估或强行截断在途请求。修改额度不会撤销现有执行。成员可在「我的账号」页查看自己的额度与周期费用。
 
 admin 在 DSH 主侧栏的「多用户服务 → 会话与文件」统一管理所有账号（含停用账号）的会话和个人目录。先选择成员，再切换会话或文件。会话支持搜索分页、改名、停止、归档与恢复；点击会话名称进入 DSH 原生对话页，点击文件名使用原生文件预览，会话预览只读，管理员可通过文件右键菜单执行管理操作；点击「结束预览」会返回工作区浮窗中的原成员、目录、筛选、分页及滚动位置。文件管理支持新建、上传下载、文本编辑、替换、重命名、移动和确认删除。传输分块进行，管理页文本编辑限 256 KiB，查看能力沿用原生文件预览。已经绑定会话的工作目录保留原位置，可管理其中的文件和子目录。管理员操作复用当前 DSH 原生服务，不因查看而启动目标账号的 Agent；普通成员仍只能访问自己的授权资源。
 
@@ -85,7 +85,7 @@ admin 在 DSH 主侧栏的「多用户服务 → 会话与文件」统一管理�
 profile="你的profile名称"
 lan_ip="你的局域网IP"
 dsh_port="你的DSH端口"
-node "${DSH_HOME:-$HOME/.dsh}/profiles/$profile/node_modules/@sunbigfly/dsh-multi-user-service/ops/relay.mjs" "$lan_ip" "$dsh_port"
+node "${DSH_HOME:-$HOME/.dsh}/profiles/$profile/node_modules/dsh-users-manage/ops/relay.mjs" "$lan_ip" "$dsh_port"
 ```
 
 保持转发进程运行，或由服务器已有的服务管理器托管。所有服务账号统一访问 `http://局域网IP:端口/lan/`。多网卡时，在插件配置中把 `memberOrigin` 明确设为该局域网地址；需要加密时可使用已有的 HTTPS 反向代理。主机路由和防火墙仍需允许该局域网端口。
@@ -165,17 +165,17 @@ DSH 文件沙箱不提供网络和后台会话隔离。Chrome DevTools runner �
 
 ## 公开分发状态
 
-公开发行版包名为 `@sunbigfly/dsh-multi-user-service`，提供 [原生市场索引](https://github.com/sunbigfly/dsh-multi-user-service/releases/latest/download/index.json)。`main` 的当前源码版本为 `v0.1.1`，包含账号生命周期、工具黑白名单、执行工具管理、独立的会话与文件导航及分组导航。索引安装 GitHub Release 中的稳定版本，源码同步不等于发布新 Release。此工作副本保留 `@local/dsh-multi-user-service` 开发身份，公开源码使用 `@sunbigfly/dsh-multi-user-service`，运行账号与本地 profile 不随同步迁移。
+请从 [v0.1.0 发布页](https://github.com/dthu528/dsh-users-manage/releases/tag/v0.1.0) 下载 `dsh-users-manage-0.1.0.tgz`，或在 DSH 中添加[插件索引](https://github.com/dthu528/dsh-users-manage/releases/latest/download/index.json)。
 
 远程浏览器入口隐藏“在文件管理器中打开”等服务端桌面操作；通过本机回环地址访问且 DSH 检测到可用桌面应用时，显示原生入口。
 
 DSH 的「发现」读取用户配置的插件索引，没有内置统一市场源。发布源可以是 npm 包或固定提交的 Git 仓库；发布包与被市场发现是不同环节，参见[官方插件索引说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/plugin-market.zh.md)。
 
-此前公开发行版已完成全新 Linux/WSL profile 的安装、启动、管理员初始化、两种角色登录及文件读写验证；具体历史记录保留在发行仓库中。每次源码同步重新运行当前测试、打包与入口检查，不把历史记录视为新版本的安装证明。其他 DSH 版本与服务端平台尚未验证。
+测试环境和结果见[发布说明](https://github.com/dthu528/dsh-users-manage/releases/tag/v0.1.0)。
 
 ## 验证与恢复
 
-环境为 DSH `0.2.1-rc.2`，6 项直接依赖；发布内容以打包预检为准。
+环境为 DSH `0.3.0-rc.2`，6 项直接依赖；发布内容以打包预检为准。
 
 ```sh
 npm run check
@@ -185,9 +185,9 @@ npm pack --dry-run --json
 
 边界见 [CONTRACT.md](CONTRACT.md)。开发仓库中的 `ACCEPTANCE.md` 保存具体环境的验收记录，不随插件安装包分发。历史私有归档、运行账号、会话、日志、凭据和本地验收产物也不打入安装包。
 
-产品显示名称为「DSH 多用户服务」，安装包为 `@sunbigfly/dsh-multi-user-service`。旧包 `@sunbigfly/dsh-lan-workspace` 应在原 profile 停用、卸载后再安装新包；独立部署安装脚本会先移除旧包引用再接入新包。存储命名空间、`lan` profile、`dsh-lan` 命令和 `/lan/` 路径保留，账号、会话与文件仍在原位置。
+请先备份 profile 和成员数据。使用 `lan` profile 时，可用 `dsh-lan` 管理服务，成员通过 `/lan/` 登录。
 
-安装包包含「工具权限归属」和「DSH 多用户服务」两个组件。前者在 DSH 工具系统之前记录工具来源，为后者的成员权限判断提供依据；两者共同构成一项多用户服务。
+安装包包含工具权限归属、多用户服务和执行工具三个组件。工具权限归属组件在 DSH 工具系统之前记录工具来源，供服务校验成员权限。
 
 ## 成员目录安全边界
 

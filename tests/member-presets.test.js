@@ -20,7 +20,9 @@ async function fixture(t) {
   const load = name => import(pathToFileURL(join(modules, '@deepseek-ai', name, 'lib/index.js')).href);
   const [{ Context }, { createScope, scopeOf }, { default: Loader }, { default: Presets }] = await Promise.all(['cordis', 'dsh-scope', 'cordis-plugin-loader', 'dsh-agent-preset-registry'].map(load));
   const root = new Context(), fibers = [], scopes = [], disposers = [];
-  root.provide('sessionProjections', { register() {}, stateOf(session, key) { return key === 'turnBoundary' ? { openTurnStartSeq: null, lastTurn: 0 } : key === 'agentPreset' ? session.preset : undefined; } });
+  const stateFor = (session, key) => key === 'turnBoundary' ? { openTurnStartSeq: null, lastTurn: 0 } : key === 'agentPreset' ? session.preset : key === 'agentPresetSelectable' ? null : undefined;
+  root.provide('sessionProjections', { register(definition) { return Promise.resolve({ stateOf: session => stateFor(session, definition.key), dispose: async () => {} }); }, stateOf(session, key) { return stateFor(session, key); } });
+  root.provide('agents', { list: () => [...agents.values()], get: id => agents.get(id), turnBoundaryOf: () => ({ openTurnStartSeq: null, lastTurn: 0 }) });
   for (const [plugin, config] of [[Loader, {}], [Presets, { default: 'standard' }]]) { const fiber = root.plugin(plugin, config); await fiber.await(); fibers.push(fiber); }
   t.after(async () => { for (const scope of scopes.reverse()) await scope.dispose(); for (const dispose of disposers.reverse()) await dispose(); for (const fiber of fibers.reverse()) await fiber.dispose(); });
   let registry;

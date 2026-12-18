@@ -3,7 +3,7 @@ import { posix } from 'node:path';
 import { reject } from '../core/errors.js';
 
 const loginKey = caller => createHash('sha256').update(caller.token).digest('hex');
-export const PREVIEW_ACTIONS = Object.freeze(['session/list', 'session/follow', 'session/page', 'session/projections', 'session/attachment', 'workspaceFiles/list', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/stat', 'workspaceFiles/changes']);
+export const PREVIEW_ACTIONS = Object.freeze(['session/list', 'session/follow', 'session/page', 'session/projections', 'session/attachment', 'workspaceFiles/list', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/stat', 'workspaceFiles/changes', 'officeKit/render']);
 
 /** Explicit, login-bound read grants for the native conversation/file UI. */
 export class AdministratorPreviews {

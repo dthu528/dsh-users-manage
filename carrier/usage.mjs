@@ -1,40 +1,114 @@
-const zero = () => ({ calls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, unknownCalls: 0, unavailableSessions: 0 });
-const fields = ['inputTokens', 'outputTokens', 'totalTokens'];
+const SUM_FIELDS = ['calls', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'totalTokens', 'unknownCalls', 'unavailableSessions'];
+const numericZero = () => Object.fromEntries(SUM_FIELDS.map(key => [key, 0]));
+const zero = () => ({ ...numericZero(), models: {} });
+const fields = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'totalTokens'];
+export const PRICING_FIELDS = Object.freeze(['input', 'output', 'cacheRead', 'cacheWrite']);
+export const modelKey = (provider, model) => `${provider}\u0000${model}`;
+const modelZero = () => ({ calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, unknownCalls: 0 });
+function addModels(target, source) {
+  for (const [key, row] of Object.entries(source ?? {})) {
+    const out = target[key] ??= modelZero();
+    for (const field of ['calls', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'totalTokens', 'unknownCalls']) out[field] += row[field] ?? 0;
+  }
+}
 
 function tokens(usage) {
   if (!usage || ![usage.inputTokens, usage.outputTokens, usage.cacheReadTokens ?? 0, usage.cacheWriteTokens ?? 0].every(n => Number.isSafeInteger(n) && n >= 0)) return null;
-  const inputTokens = usage.inputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0);
+  const cacheReadTokens = usage.cacheReadTokens ?? 0, cacheWriteTokens = usage.cacheWriteTokens ?? 0;
+  const inputTokens = usage.inputTokens + cacheReadTokens + cacheWriteTokens;
   const totalTokens = inputTokens + usage.outputTokens;
   if (!Number.isSafeInteger(totalTokens)) return null;
-  return { inputTokens, outputTokens: usage.outputTokens, totalTokens };
+  return { inputTokens, outputTokens: usage.outputTokens, cacheReadTokens, cacheWriteTokens, totalTokens };
 }
 
 /** Fold only the observed Session's own log suffix. An attempt and its assembled
- * message replace the same sample; a provider retry starts a separate call. */
+ * message replace the same sample; a provider retry starts a separate call.
+ * Each sample keeps the exact model route from the assistant message, the
+ * preceding request header, or the current compaction call. */
 function nativeSamples(events, lastUsage = () => undefined) {
   const attempts = new Map(), generations = new Map();
+  let currentRoute = null;
   for (const event of events) {
-    const data = event.data, step = `${data.turn}:${data.step}`;
+    const data = event.data;
+    if (event.type === 'request/header') {
+      const config = data?.header?.config;
+      if (typeof config?.provider === 'string' && config.provider && typeof config?.model === 'string' && config.model) currentRoute = { provider: config.provider, model: config.model };
+      continue;
+    }
+    const step = `${data?.turn}:${data?.step}`;
     if (event.type === 'llm/retry-started') { generations.set(step, (generations.get(step) ?? 0) + 1); continue; }
     if (event.type === 'assistant/message' || event.type === 'assistant/attempt') {
       const key = `${step}:${generations.get(step) ?? 0}`;
       const usage = tokens(data.usage ?? lastUsage(data.stream ?? []));
+      const source = data.message?.source;
+      const route = typeof source?.provider === 'string' && source.provider && typeof source?.model === 'string' && source.model
+        ? { provider: source.provider, model: source.model } : currentRoute;
+      if (event.type === 'assistant/message' && route) currentRoute = route;
       // An empty assembled message must not erase an earlier reported sample.
-      if (usage || !attempts.has(key)) attempts.set(key, { usage, time: attempts.get(key)?.time ?? event.time });
+      if (usage || !attempts.has(key)) attempts.set(key, { usage, time: attempts.get(key)?.time ?? event.time, route });
     } else if (event.type === 'compaction/summary' && data.llmStreamCall === true) {
-      attempts.set('compact:' + data.compactionId, { usage: tokens(data.usage), time: event.time });
+      attempts.set('compact:' + data.compactionId, { usage: tokens(data.usage), time: event.time, route: currentRoute });
     }
   }
   return [...attempts.values()];
 }
 function summarize(samples) {
   const result = zero();
-  for (const { usage: sample } of samples) {
+  for (const { usage: sample, route } of samples) {
     result.calls++;
-    if (!sample) result.unknownCalls++;
-    else for (const field of fields) result[field] += sample[field];
+    const key = route ? modelKey(route.provider, route.model) : '';
+    const model = result.models[key] ??= modelZero();
+    model.calls++;
+    if (!sample) { result.unknownCalls++; model.unknownCalls++; }
+    else {
+      for (const field of fields) { result[field] += sample[field]; model[field] += sample[field]; }
+    }
   }
   return result;
+}
+
+/** Convert one token aggregate to USD using administrator-entered rates per
+ * one million tokens. `inputTokens` includes cache reads/writes, so only the
+ * uncached remainder is billed at the input rate. Missing prices or cache
+ * counters make the cost unknown rather than zero. */
+export function usageCost(usage, pricing) {
+  if (!usage || !pricing || PRICING_FIELDS.some(key => !Number.isFinite(pricing[key]) || pricing[key] < 0)) return null;
+  const cacheReadTokens = usage.cacheReadTokens ?? 0, cacheWriteTokens = usage.cacheWriteTokens ?? 0;
+  const inputTokens = usage.inputTokens, outputTokens = usage.outputTokens;
+  if (![inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens].every(n => Number.isSafeInteger(n) && n >= 0)) return null;
+  if (cacheReadTokens + cacheWriteTokens > inputTokens) return null;
+  const uncachedInput = inputTokens - cacheReadTokens - cacheWriteTokens;
+  const cost = (uncachedInput * pricing.input + outputTokens * pricing.output + cacheReadTokens * pricing.cacheRead + cacheWriteTokens * pricing.cacheWrite) / 1_000_000;
+  if (!Number.isFinite(cost)) return null;
+  return Math.round(cost * 1_000_000) / 1_000_000;
+}
+
+/** USD cost of a per-model token summary. Every model that produced traffic
+ * must have all four administrator-entered prices; otherwise the total is
+ * unknown and limits fail closed. */
+export function pricedUsageCost(usage, pricing) {
+  const entries = Array.isArray(pricing?.models) ? pricing.models : [];
+  const rates = new Map(entries.map(row => [modelKey(row.provider, row.model), row]));
+  const models = usage?.models;
+  if (!models || typeof models !== 'object' || Array.isArray(models)) return null;
+  let total = 0, sawTraffic = false;
+  for (const [key, row] of Object.entries(models)) {
+    if (!row || (!row.calls && !row.totalTokens)) continue;
+    sawTraffic = true;
+    const rate = rates.get(key);
+    if (!rate) return null;
+    if (row.unknownCalls === row.calls && row.totalTokens === 0) return null;
+    const cost = usageCost(row, rate);
+    if (cost === null) return null;
+    total += cost;
+  }
+  if (!sawTraffic) {
+    const knownTokens = Number.isSafeInteger(usage.totalTokens) ? usage.totalTokens : 0;
+    const calls = Number.isSafeInteger(usage.calls) ? usage.calls : 0;
+    if (knownTokens !== 0 || calls !== 0) return null;
+    return 0;
+  }
+  return Math.round(total * 1_000_000) / 1_000_000;
 }
 export function foldNativeUsage(events, lastUsage = () => undefined) {
   return summarize(nativeSamples(events, lastUsage));
@@ -134,9 +208,13 @@ export class NativeUsage {
           value = this.cache.get(entry.sessionId)?.value;
         } finally { observation?.[Symbol.dispose](); }
         if (value) {
-          for (const key of Object.keys(zero())) aggregate[key] += value.total[key];
+          for (const key of SUM_FIELDS) aggregate[key] += value.total[key];
+          addModels(aggregate.models, value.total.models);
           if (value.periods.day === keys.day) {
-            for (const bucket of ['daily', 'monthly']) for (const key of Object.keys(zero())) period[bucket][key] += value.periods[bucket][key];
+            for (const bucket of ['daily', 'monthly']) {
+              for (const key of SUM_FIELDS) period[bucket][key] += value.periods[bucket][key];
+              addModels(period[bucket].models, value.periods[bucket].models);
+            }
             period.undatedCalls += value.periods.undatedCalls;
           }
         }

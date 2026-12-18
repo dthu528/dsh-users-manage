@@ -9,76 +9,84 @@ export function toolOrigin(origins, definition, context) {
  * section name. Filter before evaluation so denied servers do not enter model
  * context even when another server keeps the shared resource tools visible. */
 export function installMemberMcpContext(receiver, { models, ownership, capabilities }) {
-  const service = receiver[Symbol.for('cordis.original')] ?? receiver, layers = service.layers;
-  const original = layers.merge, descriptor = Object.getOwnPropertyDescriptor(layers, 'merge');
-  const wrapper = function(scope, select) {
-    const value = original.call(this, scope, select);
+  const service = receiver[Symbol.for('cordis.original')] ?? receiver;
+  const context = service.ctx;
+  if (typeof context?.on !== 'function') throw new Error('Native system prompt integration is unavailable');
+  const dispose = context.on('system-prompt/assemble', async (assembly, assembleContext, next) => {
+    const resolved = await next();
+    const scope = assembleContext?.scope;
     const userId = models.userOf(scope?.id) ?? ownership.bindingForCwd(scope?.session?.header?.cwd)?.userId;
-    if (!userId) return value;
+    if (!userId) return resolved;
     const policy = capabilities.policy(userId);
-    return new Map([...value].filter(([name]) => !name.startsWith('mcp:') || capabilities.sourceAllowed(policy, { plugin: '@deepseek-ai/dsh-mcp-client', mcpServer: name.slice(4) })));
-  };
-  layers.merge = wrapper;
-  return () => { if (layers.merge === wrapper) { if (descriptor) Object.defineProperty(layers, 'merge', descriptor); else delete layers.merge; } };
+    const sections = resolved.sections.filter(section => !String(section.name).startsWith('mcp:') || capabilities.sourceAllowed(policy, { plugin: '@deepseek-ai/dsh-mcp-client', mcpServer: String(section.name).slice(4) }));
+    return sections.length === resolved.sections.length ? resolved : { ...resolved, sections };
+  }, { global: true });
+  return () => dispose?.();
 }
 
 /** Apply resource grants to the native view used by schemas, SDK generation and
  * execution. Scope-local registrations receive the same check as inherited ones. */
-export function installMemberResourceTools(receiver, { models, ownership, capabilities, origins }) {
+export function installMemberResourceTools(receiver, { models, ownership, capabilities, origins, attachmentAccess }) {
   const runtime = receiver[Symbol.for('cordis.original')] ?? receiver;
-  const original = runtime.view, descriptor = Object.getOwnPropertyDescriptor(runtime, 'view');
+  const original = runtime.visible, descriptor = Object.getOwnPropertyDescriptor(runtime, 'visible');
   const wrappers = new Map();
   if (typeof original !== 'function') throw new Error('Native tool view is unavailable');
   const wrapper = function(scope) {
-    const view = original.call(this, scope);
+    const candidates = original.call(this, scope);
     const userId = models.userOf(scope?.id) ?? ownership.bindingForCwd(scope?.session?.header?.cwd)?.userId;
     const policy = userId ? capabilities.policy(userId) : null;
     const context = scope?.ctx ?? this.ctx;
     const visible = new Map();
-    for (const [name, definition] of view.visible) {
-      const source = toolOrigin(origins, definition, context);
-      if (!wrappers.has(definition)) {
-        const execute = definition.execute, executeDescriptor = Object.getOwnPropertyDescriptor(definition, 'execute');
-        const guarded = async function(args, exec) {
-          const actor = exec.agent;
-          const actorUserId = models.userOf(actor?.id) ?? ownership.bindingForCwd(actor?.session?.header?.cwd)?.userId;
-          if (!actorUserId) return execute.call(this, args, exec);
-          const current = capabilities.policy(actorUserId);
-          const currentSource = toolOrigin(origins, definition, actor?.ctx ?? runtime.ctx);
-          if (!capabilities.sourceAllowed(current, currentSource) || !capabilities.toolAllowed(current, name, actor)) throw Object.assign(new Error('This tool plugin or MCP server is not authorized.'), { code: 'MEMBER_RESOURCE_DENIED', status: 403 });
-          // Native file-tool aliases must not evade a guard keyed by their
-          // default names. Their parameter contract remains the native one.
-          const pathTool = { '@deepseek-ai/dsh-tool-fs': 'read', '@deepseek-ai/dsh-tool-fs-search': 'read', '@deepseek-ai/dsh-tool-bash': 'bash', '@deepseek-ai/dsh-tool-pwsh': 'pwsh', '@deepseek-ai/dsh-tool-working-directory': 'working_directory', '@deepseek-ai/dsh-tool-subagent': 'subagent' }[currentSource.plugin];
-          if (pathTool) {
-            const reason = await memberPathDenial({ ...exec, name: pathTool, arguments: args }, actor.session.header.cwd, { realpath, sharedDirectories: capabilities.directories(actorUserId) });
-            if (reason) throw Object.assign(new Error(reason), { code: 'MEMBER_RESOURCE_DENIED', status: 403 });
-          }
-          const cut = models.capture(actorUserId);
-          const previousSignal = exec.signal;
-          try {
-            const signal = exec.signal ? AbortSignal.any([exec.signal, cut.signal]) : cut.signal;
-            exec.signal = signal;
-            const result = await models.forTool(actor, () => execute.call(this, args, exec));
-            cut.assertCurrent(); signal.throwIfAborted();
-            return result;
-          } finally { exec.signal = previousSignal; cut.close(); }
-        };
-        // Native delegation compares definitions by identity and stores private
-        // symbol markers on them. Preserve the object and guard execution only.
-        definition.execute = guarded;
-        wrappers.set(definition, () => {
-          if (definition.execute !== guarded) return;
-          if (executeDescriptor) Object.defineProperty(definition, 'execute', executeDescriptor);
-          else delete definition.execute;
-        });
+    for (const [name, candidate] of candidates) {
+      const definitions = candidate?.definitions ?? [candidate];
+      const kept = [];
+      for (const definition of definitions) {
+        if (!definition || typeof definition.name !== 'string') continue;
+        const source = toolOrigin(origins, definition, context);
+        if (!wrappers.has(definition)) {
+          const execute = definition.execute, executeDescriptor = Object.getOwnPropertyDescriptor(definition, 'execute');
+          const guarded = async function(args, exec) {
+            const actor = exec.agent;
+            const actorUserId = models.userOf(actor?.id) ?? ownership.bindingForCwd(actor?.session?.header?.cwd)?.userId;
+            if (!actorUserId) return execute.call(this, args, exec);
+            const current = capabilities.policy(actorUserId);
+            const currentSource = toolOrigin(origins, definition, actor?.ctx ?? runtime.ctx);
+            if (!capabilities.sourceAllowed(current, currentSource) || !capabilities.toolAllowed(current, name, actor)) throw Object.assign(new Error('This tool plugin or MCP server is not authorized.'), { code: 'MEMBER_RESOURCE_DENIED', status: 403 });
+            // Native file-tool aliases must not evade a guard keyed by their
+            // default names. Their parameter contract remains the native one.
+            const pathTool = { '@deepseek-ai/dsh-tool-fs': 'read', '@deepseek-ai/dsh-tool-fs-search': 'read', '@deepseek-ai/dsh-tool-bash': 'bash', '@deepseek-ai/dsh-tool-pwsh': 'pwsh', '@deepseek-ai/dsh-tool-working-directory': 'working_directory', '@deepseek-ai/dsh-tool-subagent': 'subagent' }[currentSource.plugin];
+            if (pathTool) {
+              const reason = await memberPathDenial({ ...exec, name: pathTool, arguments: args }, actor.session.header.cwd, { realpath, sharedDirectories: capabilities.directories(actorUserId), readonlyFiles: attachmentAccess?.pathsOf?.(actorUserId) ?? [] });
+              if (reason) throw Object.assign(new Error(reason), { code: 'MEMBER_RESOURCE_DENIED', status: 403 });
+            }
+            const cut = models.capture(actorUserId);
+            const previousSignal = exec.signal;
+            try {
+              const signal = exec.signal ? AbortSignal.any([exec.signal, cut.signal]) : cut.signal;
+              exec.signal = signal;
+              const result = await models.forTool(actor, () => execute.call(this, args, exec));
+              cut.assertCurrent(); signal.throwIfAborted();
+              return result;
+            } finally { exec.signal = previousSignal; cut.close(); }
+          };
+          // Native delegation compares definitions by identity and stores private
+          // symbol markers on them. Preserve the object and guard execution only.
+          definition.execute = guarded;
+          wrappers.set(definition, () => {
+            if (definition.execute !== guarded) return;
+            if (executeDescriptor) Object.defineProperty(definition, 'execute', executeDescriptor);
+            else delete definition.execute;
+          });
+        }
+        if (!userId || capabilities.sourceAllowed(policy, source)) kept.push(definition);
       }
-      if (!userId || capabilities.sourceAllowed(policy, source)) visible.set(name, definition);
+      if (kept.length === definitions.length) visible.set(name, candidate);
     }
-    return { ...view, visible };
+    return visible;
   };
-  runtime.view = wrapper;
+  runtime.visible = wrapper;
   return () => {
-    if (runtime.view === wrapper) { if (descriptor) Object.defineProperty(runtime, 'view', descriptor); else delete runtime.view; }
+    if (runtime.visible === wrapper) { if (descriptor) Object.defineProperty(runtime, 'visible', descriptor); else delete runtime.visible; }
     for (const restore of wrappers.values()) restore();
     wrappers.clear();
   };

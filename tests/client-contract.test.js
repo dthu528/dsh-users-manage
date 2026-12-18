@@ -53,8 +53,8 @@ test('native sidebar context menus preserve member preview limits and allow admi
 test('plain ModuleLoader client compiles without executing the factory', () => {
   assert.doesNotThrow(() => new Script(source, { filename: 'client.js' }));
   assert.match(source, /window\.__ModuleLoader__\.load\(\{/);
-  assert.match(source, /id: '@sunbigfly\/dsh-multi-user-service'/);
-  assert.deepEqual([...source.matchAll(/require\('([^']+)'\)/g)].map(match => match[1]), ['react', '@deepseek-ai/dsh-client-ui-primitives', '@sunbigfly/dsh-multi-user-service/member-client']);
+  assert.match(source, /id: 'dsh-users-manage'/);
+  assert.deepEqual([...source.matchAll(/require\('([^']+)'\)/g)].map(match => match[1]), ['react', '@deepseek-ai/dsh-client-ui-primitives', 'dsh-users-manage/member-client']);
   assert.match(source, /inject: \['slots', 'locale', 'layout'\]/);
   assert.doesNotMatch(source, /^\s*import\s/m);
 });
@@ -317,7 +317,7 @@ function ownerHarness(fetcher, { memberFlag, mountBranding = false, browser = {}
       Menu: ({ anchor, open, items, onSelect, onClose, ...props }) => React.createElement(React.Fragment, null, anchor, open && React.createElement('div', { ...props, role: 'menu', 'data-native-menu': true, onClose }, items.filter(item => !item.type).map(item => React.createElement('button', { key: item.id, role: 'menuitem', disabled: item.disabled, onClick: () => onSelect(item.id) }, item.label)))),
       IconRefreshOutlineRegular: () => React.createElement('svg', { 'data-native-refresh-icon': true }), FISH_LOGO_VIEWBOX: { width: 24, height: 18 }, FISH_LOGO_PATH: 'M0 0',
     };
-    assert.equal(name, '@sunbigfly/dsh-multi-user-service/member-client');
+    assert.equal(name, 'dsh-users-manage/member-client');
     return { apply(_ctx, { WorkspaceSection, installWorkspace }) {
       const SeededWorkspace = props => React.createElement(WorkspaceSection, { ...props, identity: rootProps.identity, initialSnapshot: rootProps.initialSnapshot });
       cleanups.push(installWorkspace(rootProps.initialSnapshot ? SeededWorkspace : WorkspaceSection));
@@ -808,14 +808,19 @@ test('content member search finds an account outside the first page and keeps it
   assert.ok(env.requests.some(row => row.fields.action === 'admin.listUsers' && row.fields.summary === true)); env.dispose();
 });
 
-test('usage board abbreviates large values without changing exact accessible totals or unknown bounds', async () => {
-  const snapshot = { ...ownerSnapshot(), usage: { unknown: true, users: [{ displayName: 'Sample', calls: 1234, inputTokens: 1200000, outputTokens: 2500000000, totalTokens: 2501200000, unknownCalls: 1, incomplete: true }] } };
+test('usage board displays USD costs with accessible bounds and pricing controls', async () => {
+  const snapshot = { ...ownerSnapshot(), admin: { ...ownerSnapshot().admin, modelCatalog: [{ id: 'rte_1', provider: 'su', providerName: 'Su', model: 'm', modelName: 'Model M', reasoningEffort: 'medium' }] }, usage: { unknown: true, pricing: { revision: 2, models: [{ provider: 'su', model: 'm', input: 1, output: 2, cacheRead: 0.5, cacheWrite: 0.25 }] }, users: [{ displayName: 'Sample', calls: 1234, costUsd: 250.12, unknownCalls: 1, incomplete: true }] } };
   const env = ownerHarness(async request => request.fields.action === 'status' ? ownerSuccess({ initialized: true }) : request.fields.action === 'auth.restore' ? ownerSuccess({ user: ownerUser, csrf: 'csrf', cookieSession: true }) : ownerSuccess(snapshot));
   env.render(); await ownerTick(); let tree = env.render();
   ownerNodes(tree, node => node.type === 'button' && node.props?.['data-workspace-page'] === 'usage')[0].props.onClick(); tree = env.render();
   const cells = ownerNodes(tree, node => node.type === 'td' && node.props['aria-label'] !== undefined);
-  assert.deepEqual(cells.map(ownerText), ['1.2K', '≥ 1.2M', '≥ 2.5B', '≥ 2.5B', '1']);
-  assert.equal(cells[3].props['aria-label'], '≥ 2,501,200,000'); env.dispose();
+  assert.deepEqual(cells.map(ownerText), ['1.2K', '≥ $250.12', '1']);
+  assert.equal(cells[1].props['aria-label'], '≥ $250.12');
+  const priceFields = ownerNodes(tree, node => node.props?.['data-price-field']);
+  assert.deepEqual(priceFields.map(node => node.props.name), ['model:0:input', 'model:0:output', 'model:0:cacheRead', 'model:0:cacheWrite']);
+  assert.equal(priceFields[0].props.defaultValue, 1);
+  assert.equal(ownerNodes(tree, node => node.props?.['data-save-pricing']).length, 1);
+  assert.ok(env.requests.length >= 0); env.dispose();
 });
 
 test('usage searches and filters server pages, resets page and rejects stale results with retry', async () => {

@@ -21,9 +21,9 @@ with tempfile.TemporaryDirectory(prefix='dsh-backup-test-') as temporary:
     (source / 'link').symlink_to(outside)
     archives = root / 'backups'
     package = root / 'plugin.tgz'; package.write_bytes(b'synthetic package')
-    package_info = {'name': '@sunbigfly/dsh-multi-user-service', 'filename': package.name}
+    package_info = {'name': 'dsh-users-manage', 'filename': package.name}
     assert backup.packed_file(json.dumps([package_info]), root) == package
-    assert backup.packed_file(json.dumps({'@sunbigfly/dsh-multi-user-service': package_info}), root) == package
+    assert backup.packed_file(json.dumps({'dsh-users-manage': package_info}), root) == package
     path, manifest = backup.create_snapshot([{'key': 'dsh', 'path': str(source)}], archives)
     assert path.stat().st_mode & 0o777 == 0o600
     assert archives.stat().st_mode & 0o777 == 0o700

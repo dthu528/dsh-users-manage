@@ -1,30 +1,26 @@
-/** The public root leads every service account to the same login/session.
- * Native owner access retains its own authentication and never implies a
- * service administrator role. No credential or query string is forwarded.
+/**
+ * Member-root redirect as a WebServer request middleware.
+ *
+ * The shipped Remote Connection plugin owns the exact `/` route in DSH 0.3,
+ * so this plugin no longer registers a competing exact route. Member
+ * hostnames still land on `/lan/`; owner hostnames continue to the native
+ * root page unchanged.
  */
-export function mountAdministratorEntry(webServer, auth) {
-  return webServer.register({ kind: 'exact', path: '/', handler: async (req, res) => {
+export function createAdministratorEntry(auth) {
+  return async (req, res, next) => {
     try {
-      // This GET serves only the public login document. Its POST and every
-      // private resource still enforce the full same-origin/session checks.
-      try { auth.trust({ host: req.headers.host }); }
-      catch (error) {
-        const owner = new URL(webServer.getOrigin()), host = req.headers.host;
-        const local = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/;
-        const ownerHost = host === owner.host || typeof host === 'string' && local.test(host) && local.test(owner.host) && new URL(`${owner.protocol}//${host}`).port === owner.port;
-        if (error.code === 'HOST_DENIED' && ownerHost && typeof webServer.fallback === 'function') return webServer.fallback(req, res);
-        throw error;
-      }
-      if (!['GET', 'HEAD'].includes(req.method)) {
-        res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store, private', allow: 'GET, HEAD' });
-        res.end('GET or HEAD required');
-        return;
-      }
-      res.writeHead(302, { location: '/lan/', 'cache-control': 'no-store, private', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' });
-      res.end();
+      auth.trust({ host: req.headers.host });
     } catch {
-      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store, private' });
-      res.end('Untrusted management entry');
+      return next();
     }
-  } });
+    const url = new URL(req.url ?? '/', 'http://dsh.internal');
+    if (url.pathname !== '/' && url.pathname !== '/index.html') return next();
+    if (!['GET', 'HEAD'].includes(req.method)) {
+      res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store, private', allow: 'GET, HEAD' });
+      res.end('GET or HEAD required');
+      return;
+    }
+    res.writeHead(302, { location: '/lan/', 'cache-control': 'no-store, private', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' });
+    res.end();
+  };
 }

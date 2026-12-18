@@ -13,8 +13,7 @@ const SCOPED_NATIVE_TOOLS = new Set(['bash', 'pwsh', 'fs', 'fs-search', 'working
 SCOPED_NATIVE_TOOLS.add('@deepseek-ai/dsh-ptc-runtime-node');
 // The account plugin exposes read-only status. The independent browser keeps
 // its own mount/PID namespace and pipe-only debugger transport.
-SCOPED_NATIVE_TOOLS.add('@sunbigfly/dsh-multi-user-service');
-SCOPED_NATIVE_TOOLS.add('@sunbigfly/dsh-multi-user-service');
+SCOPED_NATIVE_TOOLS.add('dsh-users-manage');
 SCOPED_NATIVE_TOOLS.add('dsh-browser');
 
 // Shared MCP processes and arbitrary plugin implementations can bypass the
@@ -59,7 +58,19 @@ export async function createMemberBoundary({ runtimePaths = [], native, platform
       && !(managedCli && inside(managedCli, root))))) failure('MEMBER_BOUNDARY_DENIED', 'CLI runtimes cannot expose server state or another account directory.');
     if (cli.some(root => inside(home, root) || inside(root, home))) failure('MEMBER_BOUNDARY_DENIED', 'CLI programs must remain outside writable member directories.');
     if (cli.some(root => shared.some(row => row.mode === 'read-write' && (inside(root, row.path) || inside(row.path, root))))) failure('MEMBER_BOUNDARY_DENIED', 'CLI programs must remain outside writable shared directories.');
-    return { home, temp, shared, cli };
+    const attachmentFiles = [...new Set(binding.attachmentFiles ?? [])].flatMap(value => {
+      if (typeof value !== 'string' || !value.startsWith('/')) return [];
+      let real;
+      try { real = canonical(value); } catch { return []; }
+      if (real !== value) return [];
+      try {
+        const entry = lstatSync(real);
+        if (!entry.isFile() || entry.isSymbolicLink()) return [];
+      } catch { return []; }
+      if (inside(home, real) || shared.some(row => inside(row.path, real))) return [];
+      return [real];
+    });
+    return { home, temp, shared, cli, attachmentFiles };
   };
   const confine = (argv, binding, mode = 'workspace-write') => {
     const roots = grantsFor(binding);
@@ -67,9 +78,9 @@ export async function createMemberBoundary({ runtimePaths = [], native, platform
     // A redundant child grant under a writable parent could be swapped for a
     // symlink between validation and launcher startup. Grant only stable roots.
     const readWrite = minimal(['/dev/null', ...(mode === 'read-only' ? [] : [roots.home, ...roots.shared.filter(row => row.mode === 'read-write').map(row => row.path)])]);
-    const readOnly = minimal([...runtimeRoots, ...roots.cli, roots.home, ...roots.shared.map(row => row.path)]).filter(path => !readWrite.some(parent => inside(parent, path)));
+    const readOnly = minimal([...runtimeRoots, ...roots.cli, roots.home, ...roots.shared.map(row => row.path), ...roots.attachmentFiles]).filter(path => !readWrite.some(parent => inside(parent, path)));
     const wrapped = [sdk.launcherPath(), ...sdk.grantArgs({ readOnly, readWrite }), '--', ...argv];
-    prepared.set(wrapped, { userId: binding.userId, home: roots.home, shared: JSON.stringify(roots.shared), cli: JSON.stringify(roots.cli), mode });
+    prepared.set(wrapped, { userId: binding.userId, home: roots.home, shared: JSON.stringify(roots.shared), cli: JSON.stringify(roots.cli), attachments: JSON.stringify(roots.attachmentFiles), mode });
     return { argv: wrapped, enforcement: 'full', denialSignatures: ['permission denied', 'operation not permitted'], runnerFailureRules: [{ allowedExitCodes: [sdk.LAUNCHER_FAILURE_EXIT], fatalSignatures: ['landlock-run:'] }] };
   };
   const prepare = (spec, binding, terminal = false) => {
@@ -77,7 +88,7 @@ export async function createMemberBoundary({ runtimePaths = [], native, platform
     const cwd = canonical(spec.cwd);
     if (!inside(roots.home, cwd) && !roots.shared.some(row => inside(row.path, cwd))) failure('MEMBER_BOUNDARY_DENIED', 'Execution is outside the personal and authorized shared directories.');
     const saved = prepared.get(spec.argv);
-    const reuse = saved?.userId === binding.userId && saved.home === roots.home && saved.shared === JSON.stringify(roots.shared) && saved.cli === JSON.stringify(roots.cli);
+    const reuse = saved?.userId === binding.userId && saved.home === roots.home && saved.shared === JSON.stringify(roots.shared) && saved.cli === JSON.stringify(roots.cli) && saved.attachments === JSON.stringify(roots.attachmentFiles);
     const env = Object.fromEntries(Object.keys(process.env).filter(key => !PUBLIC_ENV.test(key)).map(key => [key, undefined]));
     for (const [key, value] of Object.entries(spec.env ?? {})) {
       if (PUBLIC_ENV.test(key) || key === 'NODE_OPTIONS' && /^--max-old-space-size=\d+$/.test(value ?? '')) env[key] = value;

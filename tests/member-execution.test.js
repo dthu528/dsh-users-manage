@@ -34,14 +34,14 @@ test('native persistent PTC survives calls and member disposal releases only its
   const b = { id: 'persistent-other', session: { id: 'persistent-other', header: { cwd: f.cwd } } };
   const scope = createScope(f.services, b, { parent: scopeParentOf(f.agent) }); b.ctx = scope.ctx; b.scope = scope;
   t.after(() => scope.dispose());
-  f.agent.ctx.tools.presentAs('ptc');
-  b.ctx.tools.presentAs('ptc');
-  const run = (agent, code) => f.services.tools.execute({ agent, name: 'run_code', arguments: { code, description: 'Retained kernel isolation fixture' }, callId: 'persistent-' + Date.now(), signal: AbortSignal.timeout(10000) });
-  const aFirst = await run(f.agent, 'var retainedValue = "A_ONLY"; retainedValue');
+  await f.presentAs(f.agent, 'ptc');
+  await f.presentAs(b, 'ptc');
+  const run = (agent, code) => f.services.tools.execute({ calls: [{ id: 'persistent-' + Date.now(), name: 'run_code', arguments: JSON.stringify({ code, description: 'Retained kernel isolation fixture' }) }], agent, signal: AbortSignal.timeout(10000) }).then(batch => batch.results[0].result);
+  const aFirst = await run(f.agent, 'var retainedValue = "A_ONLY"; inspect(retainedValue)');
   assert.equal(aFirst.isError, false, JSON.stringify(aFirst));
-  assert.match(JSON.stringify(await run(f.agent, 'retainedValue')), /A_ONLY/);
-  assert.match(JSON.stringify(await run(b, 'typeof retainedValue')), /undefined/);
-  assert.equal((await run(b, 'var retainedValue = "B_ONLY"; retainedValue')).isError, false);
+  assert.match(JSON.stringify(await run(f.agent, 'inspect(retainedValue)')), /A_ONLY/);
+  assert.match(JSON.stringify(await run(b, 'inspect(typeof retainedValue)')), /undefined/);
+  assert.equal((await run(b, 'var retainedValue = "B_ONLY"; inspect(retainedValue)')).isError, false);
   const agents = new Map();
   const registry = { list: () => [...agents.values()], get: id => agents.get(id), async create({ agent }) {
     agents.set(agent.id, agent); return { agent, async dispose() { await agent.scope.dispose(); agents.delete(agent.id); } };
@@ -50,12 +50,12 @@ test('native persistent PTC survives calls and member disposal releases only its
   t.after(() => sessions.close());
   await registry.create({ agent: f.agent }); await registry.create({ agent: b });
   const runtime = f.services.get('ptcRuntime')[Symbol.for('cordis.original')] ?? f.services.get('ptcRuntime');
-  assert.equal(runtime.inMemory.kernels.size, 2, 'two real retained Node processes');
+  assert.equal(runtime.execution.workers.size, 2, 'two real retained Node processes');
   await sessions.stop(f.agent.id);
-  assert.equal(runtime.inMemory.kernels.size, 1, 'native ToolRuntime disposal released A kernel');
-  assert.match(JSON.stringify(await run(b, 'retainedValue')), /B_ONLY/);
+  assert.equal(runtime.execution.workers.size, 1, 'native ToolRuntime disposal released A kernel');
+  assert.match(JSON.stringify(await run(b, 'inspect(retainedValue)')), /B_ONLY/);
   await sessions.stop(b.id);
-  assert.equal(runtime.inMemory.kernels.size, 0);
+  assert.equal(runtime.execution.workers.size, 0);
 });
 
 test('member revocation disposes the real native terminal scope and leaves owner scope untouched', { skip: !modules || process.platform !== 'linux', timeout: 30000 }, async t => {
@@ -127,7 +127,7 @@ test('native full-access policy is preserved while managed file APIs retain memb
   await bash.done;
   assert.equal(bash.exitCode, 0, JSON.stringify(bash));
   const runtime = f.services.get('ptcRuntime');
-  const spec = runtime.resolve({ program: `const fs=await import('node:fs/promises');await fs.writeFile('full-ptc.txt','PTC_FULL');return {own:await fs.readFile('full-ptc.txt','utf8'),outside:await fs.access(${JSON.stringify(f.canary)}).then(()=>true,()=>false)};`, bindings: [], cwd: f.cwd, sandboxPolicy: full, signal: AbortSignal.timeout(10000) });
+  const spec = runtime.resolve({ program: `const fs=await import('node:fs/promises');await fs.writeFile('full-ptc.txt','PTC_FULL');({own:await fs.readFile('full-ptc.txt','utf8'),outside:await fs.access(${JSON.stringify(f.canary)}).then(()=>true,()=>false)});`, bindings: [], cwd: f.cwd, sandboxPolicy: full, signal: AbortSignal.timeout(10000) });
   assert.equal(spec.sandboxPolicy.mode, 'danger-full-access');
   assert.deepEqual((await runtime.run({ ...spec, sandboxPolicy: full })).value, { own: 'PTC_FULL', outside: true });
   const target = await f.services.fs.resolve(join(f.cwd, 'direct.txt'));
@@ -142,13 +142,13 @@ test('native Node PTC retains its protocol and the documented native read bounda
   const f = await memberExecutionFixture({ modules, parent: process.cwd(), ptc: true }); t.after(() => f.close());
   await symlink(f.canary, join(f.cwd, 'outside-link'));
   const runtime = f.services.get('ptcRuntime');
-  const spec = runtime.resolve({ program: `const fs=await import('node:fs/promises'); await fs.writeFile('ptc-own.txt','ptc-ok'); let outside=false,link=false; try{await fs.readFile(${JSON.stringify(f.canary)});outside=true;}catch{} try{await fs.readFile('outside-link');link=true;}catch{} return {own:await fs.readFile('ptc-own.txt','utf8'),outside,link};`, bindings: [], cwd: f.cwd, sandboxPolicy: { mode: 'workspace-write', workspaceRoot: f.cwd, sessionId: f.agent.id }, signal: AbortSignal.timeout(20000) });
+  const spec = runtime.resolve({ program: `const fs=await import('node:fs/promises'); await fs.writeFile('ptc-own.txt','ptc-ok'); let outside=false,link=false; try{await fs.readFile(${JSON.stringify(f.canary)});outside=true;}catch{} try{await fs.readFile('outside-link');link=true;}catch{} ({own:await fs.readFile('ptc-own.txt','utf8'),outside,link});`, bindings: [], cwd: f.cwd, sandboxPolicy: { mode: 'workspace-write', workspaceRoot: f.cwd, sessionId: f.agent.id }, signal: AbortSignal.timeout(20000) });
   const result = await runtime.run(spec);
   assert.deepEqual(result.value, { own: 'ptc-ok', outside: true, link: true }, JSON.stringify(result));
   assert.equal(await readFile(join(f.cwd, 'ptc-own.txt'), 'utf8'), 'ptc-ok');
   const { mkdir } = await import('node:fs/promises');
   const child = join(f.cwd, 'nested'); await mkdir(child);
-  const nested = await runtime.run(runtime.resolve({ ...spec, program: 'return process.cwd();', cwd: child }));
+  const nested = await runtime.run(runtime.resolve({ ...spec, program: 'process.cwd()', cwd: child }));
   assert.equal(nested.value, child, JSON.stringify(nested));
   const bash = await f.run('bash', { description: 'Native sandbox plus Bash view', command: 'printf double-guard' });
   assert.equal(bash.value?.stdout?.text, 'double-guard', JSON.stringify(bash));
@@ -157,7 +157,7 @@ test('native Node PTC retains its protocol and the documented native read bounda
 test('custom tool grants deny native run_code before direct Node file effects', { skip: !modules || process.platform !== 'linux', timeout: 30000 }, async t => {
   const f = await memberExecutionFixture({ modules, parent: process.cwd(), ptc: true }); t.after(() => f.close());
   const capabilities = new MemberCapabilities({ core: { memberAccess: () => accountAccess({ tools: ['read'] }) }, hostCapability: {}, ownership: { ownerOf: () => 'member' } });
-  f.agent.ctx.tools.presentAs('ptc');
+  await f.presentAs(f.agent, 'ptc');
   f.agent.ctx.tools.guard(exec => capabilities.toolDenial(exec, 'workspace-write'));
   const result = await f.run('run_code', { code: "const fs = await import('node:fs/promises'); await fs.writeFile('bypass.txt', 'unexpected');" });
   assert.equal(result.isError, true, JSON.stringify(result));

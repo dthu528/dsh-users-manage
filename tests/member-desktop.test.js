@@ -12,7 +12,8 @@ test('remote browser availability hides Host desktop controls while local access
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ apps: ['filemanager'] }));
   } }]]);
-  const connection = { requestRejection: () => 401 };
+  const ownerPeer = { principal: { kind: 'owner' }, signal: new AbortController().signal };
+  const connection = { browserPeer: ownerPeer };
   const bridge = installAdministratorDesktop({ exact, prefixes: new Map() }, connection);
   t.after(() => bridge.dispose());
   for (const origin of ['http://192.168.1.10:18620', 'https://dsh.example.com']) {
@@ -37,7 +38,8 @@ test('administrator desktop bridge uses native handlers and keeps native owner a
   const load = name => import(pathToFileURL(join(modules, '@deepseek-ai', name, 'lib/index.js')).href);
   const [{ Context }, Desktop] = await Promise.all(['cordis', 'dsh-host-open-in-app'].map(load));
   const root = new Context(), exact = new Map(), prefixes = new Map();
-  const reject = () => 401, connection = { requestRejection: reject };
+  const ownerPeer = { principal: { kind: 'owner' }, signal: new AbortController().signal };
+  const connection = { browserPeer: ownerPeer };
   const webServer = { exact, prefixes, register(route) { const map = route.kind === 'exact' ? exact : prefixes; map.set(route.path, route); return () => map.delete(route.path); } };
   const setup = root.plugin(ctx => {
     ctx.provide('webServer', webServer); ctx.provide('connection', connection);
@@ -45,7 +47,6 @@ test('administrator desktop bridge uses native handlers and keeps native owner a
   }); await setup.await(); t.after(() => setup.dispose());
   const fiber = root.plugin(Desktop, { probeTimeoutMs: 10, iconTimeoutMs: 10, launchWatchMs: 10 }); await fiber.await(); t.after(() => fiber.dispose());
   const bridge = installAdministratorDesktop(webServer, connection); t.after(() => bridge.dispose());
-  assert.equal(connection.requestRejection({}), 401);
   const request = (path, init) => new Request('http://localhost/lan/open-in-app/' + path, init);
   assert.equal((await bridge.serve(request('apps'), { role: 'member' })).status, 403);
   const apps = await bridge.serve(request('apps'), { role: 'admin' });
@@ -54,6 +55,5 @@ test('administrator desktop bridge uses native handlers and keeps native owner a
   assert.equal(invalid.status, 415, 'native content-type validation remains active');
   const oversized = await bridge.serve(request('open', { method: 'POST', body: 'x'.repeat(65537) }), { role: 'admin' });
   assert.equal(oversized.status, 413);
-  assert.equal(connection.requestRejection({}), 401, 'only exact admitted in-process requests bypass the owner cookie check');
-  bridge.dispose(); assert.equal(connection.requestRejection, reject);
+  bridge.dispose();
 });

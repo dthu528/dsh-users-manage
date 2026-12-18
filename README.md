@@ -1,83 +1,108 @@
 <p align="center">
-  <img src="assets/logo.png" width="112" alt="DSH Multi-User Service Logo">
+  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a>
 </p>
 
-<h1 align="center">DSH 多用户服务</h1>
-<p align="center">一台服务器，一套 DSH，为整个团队提供服务。</p>
-<p align="center">源码 <b>v0.1.1</b> · 已验证 DSH <b>0.2.1-rc.2</b></p>
+<p align="center">
+  <img src="assets/logo.png" width="112" alt="dsh-users-manage logo">
+</p>
 
-在公司或团队的服务器上运行一套 DSH，让多人通过浏览器登录使用。成员各自管理会话与文件，管理员统一管理账号、权限和用量。
+<h1 align="center">dsh-users-manage</h1>
+<p align="center">One DSH server for your whole team.</p>
+<p align="center">v0.1.0 · DSH 0.3.0-rc.2</p>
 
-插件负责多用户管理，模型、Skills、Agent 预设、工具、终端和代码执行复用 DSH 原生能力，并为成员增加目录访问边界。
+Run DSH on one server and let team members sign in from their browsers. Each member manages their own conversations and files. Administrators manage accounts, permissions and usage across the team.
 
-## 功能
+[dthu528](https://github.com/dthu528) maintains this fork of [sunbigfly’s original project](https://github.com/sunbigfly/dsh-multi-user-service). Set per-model prices and per-member spending limits in USD. Members can upload files, open attachments and preview Office documents.
 
-- **账号管理**：创建与邀请成员、分配管理员；支持归档、恢复及归档后删除账号，保留会话和文件。
-- **权限分配**：按成员授权模型、工具、Skills、MCP、Agent 预设和目录；工具支持黑名单与白名单两种模式，新账号默认使用黑名单。支持按筛选跨页全选、批量设置及查看生效范围。
-- **会话与文件**：两个独立导航入口；成员管理自己的内容，管理员统一管理，右侧文件列表支持右键操作。
-- **执行工具**：在共享环境的右侧内容区登记 CLI、扫描已配置的 tool-runner 来源、查看操作与配置授权；指定工具和扫描工具分别分页，使用说明通过信息图标查看。
-- **独立浏览器适配**：单独安装 `dsh-browser` 后，可在右侧页签浏览和操作网页，AI 与手动操作共用当前会话页面；多用户服务只负责账号与工具授权。
-- **用量控制**：搜索、筛选并分页查看成员用量，设置并发任务数及每日、每月 tokens 额度。
-- **统一外观**：设置共享 Logo、名称与标签，登录页直接复用；支持自定义首页标语。
+[Download v0.1.0 (.tgz)](https://github.com/dthu528/dsh-users-manage/releases/download/v0.1.0/dsh-users-manage-0.1.0.tgz) · [Release notes and test results](https://github.com/dthu528/dsh-users-manage/releases/tag/v0.1.0) · [Operations guide (Chinese)](docs/operations.md)
 
-可用于公司内网或已配置的公网入口；成员使用管理员创建或邀请的账号登录。
+The plugin manages users and directory access. DSH provides the models, Skills, agent presets, tools, terminal and code execution.
 
-## 开始使用
+## Features
 
-### 1. 安装插件
+- **Accounts.** Create accounts, invite members and assign administrators. Archive and restore accounts, or delete archived accounts while retaining conversations and files.
+- **Permissions.** Assign models, tools, Skills, MCP servers, agent presets and directories per member. Tools support allowlists and blocklists. New accounts use blocklists by default. Select all filtered results across pages, apply bulk changes and review effective permissions.
+- **Conversations and files.** Members use separate views for their conversations and files. Administrators can manage both across accounts. Right-click files in the side panel for more actions.
+- **Execution tools.** Register command-line tools, scan configured tool-runner sources and manage permissions under **Shared environment**. Registered and discovered tools have separate pages. Select the info icon for help.
+- **Workspace browser.** Install `dsh-browser` separately to let members and AI agents interact with the same page in a session. This plugin controls account and tool permissions.
+- **Usage controls.** Set concurrency limits, daily and monthly USD budgets, and four token rates per model. Members can only view their own usage.
+- **Branding.** Customize the shared logo, name, labels and home page tagline. The sign-in page uses the same branding.
 
-已有可用的 DSH 服务即可。账号、权限和文件管理使用 DSH 现有运行环境，不要求另装 Python 或 systemd。工作区浏览器需单独安装、启用 `dsh-browser`，并具备 Linux、Chrome / Chromium 和 bubblewrap；未安装或条件不满足时不显示浏览器入口，账号功能仍可使用。成员不需要 sudo 权限。
+Members can sign in over your internal network or through a public endpoint you configure.
 
-1. 在服务器本机的 DSH 插件页打开 **实验性插件 → 自定义插件索引**。
-2. 在 **发现 → 添加索引源** 填入：
+## Getting started
+
+### 1. Install the plugin
+
+Start with a working DSH server. Account, permission and file management use the existing DSH runtime. Members do not need sudo access. Python and systemd are optional.
+
+The workspace browser requires Linux, Chrome or Chromium, bubblewrap, and an enabled `dsh-browser` plugin. If these requirements are missing, DSH hides the browser entry and keeps account features available.
+
+**Install from a file.** Download the [v0.1.0 package](https://github.com/dthu528/dsh-users-manage/releases/download/v0.1.0/dsh-users-manage-0.1.0.tgz) and install and enable it in the server’s DSH plugin manager. Then [configure member access (Chinese)](docs/operations.md#已有-dsh-服务接入). The package includes the tool permission, multi-user service and execution tool components.
+
+<details>
+<summary>Install from the DSH plugin index</summary>
+
+1. On the server, open the DSH plugins page and enable the custom plugin index under experimental features.
+2. In the discovery view, add the following index source.
 
 ```text
-https://github.com/sunbigfly/dsh-multi-user-service/releases/latest/download/index.json
+https://github.com/dthu528/dsh-users-manage/releases/latest/download/index.json
 ```
 
-3. 搜索 **DSH 多用户服务**，安装并启用。
-4. 按 [已有服务接入](docs/operations.md#已有-dsh-服务接入) 配置成员访问入口，继续使用这一份 DSH。
+3. Search for **dsh-users-manage**, then install and enable it.
+4. [Configure member access (Chinese)](docs/operations.md#已有-dsh-服务接入) on your existing DSH server.
 
-索引安装 GitHub Release 中的稳定版本，`main` 为当前开发源码。安装包同时包含「工具权限归属」「DSH 多用户服务」「执行工具」三个配套组件。
+</details>
 
-### 2. 完成首次设置
+### 2. Set up the service
 
-1. 在服务器本机已授权的 DSH 页面中配置可用模型。
-2. 打开侧栏 **多用户服务**，创建管理员账号。
-3. 按向导确认成员数据目录，可选用默认只读的推荐共享目录；推荐目录会在完成设置时创建。
-4. 设置服务登录域名或 IP，核对当前服务端口与模型状态，再完成设置。之后管理员和成员都通过同一服务入口登录，角色只认服务端账号授权。
+1. Configure the models you want to offer in the authorized DSH console on the server.
+2. Open **Multi-user service** in the sidebar and create the first administrator account.
+3. Confirm where to store member data. The setup wizard can also create the recommended shared directories with read-only access by default.
+4. Enter the sign-in hostname or IP address, check the port and model status, then finish setup. Administrators and members use the same sign-in page. The server determines each account’s role.
 
-例如 `http://team-server.local:18620/lan/`。主机名解析由部署网络提供，例如 mDNS；插件保存域名入口并保留备用 IP 地址。已有安装沿用现有配置，无需重新初始化。
+For example, members might use `http://team-server.local:18620/lan/`. Your network must resolve the hostname, for example through mDNS. The plugin keeps a fallback IP address. Existing installations retain their settings and do not need to repeat setup.
 
-### 3. 添加成员
+### 3. Add members
 
-1. 打开 **多用户服务 → 成员管理**，选择 **新建账号** 或 **邀请成员**。
-2. 先填写账号信息，再配置权限；也可复制现有成员的授权作为起点。
-3. 新建账号时分享 **我的账号** 中的成员入口；邀请时直接复制生成的完整链接，成员打开后填写账号信息即可加入。
-4. 在成员列表下方的 **邀请记录** 查看使用情况，撤销或重新签发邀请。邀请仅可使用一次，24 小时有效。
+1. Open **Multi-user service → Members** and choose **New account** or **Invite member**.
+2. Enter the account details and assign permissions. You can copy another member’s permissions as a starting point.
+3. For an account you created, share the member sign-in URL shown under **My account**. For an invitation, send the complete invitation link so the recipient can finish registration.
+4. Use **Invitation history** below the member list to check, revoke or reissue invitations. Each link works once and expires after 24 hours.
 
-成员在 **我的账号 → 修改登录密码** 自助改密。管理员在成员的 **账号状态** 中修改显示名、角色与状态；交接时先提升接任者，再调整原管理员。多人同时编辑时，旧草稿会被拒绝并保留，重新加载后再保存。
+Members can change their own passwords under **My account**. Administrators can edit names, roles and status under **Account status**. When transferring administrator duties, promote the successor first. If someone else saves changes while you are editing, the service keeps your draft and asks you to reload before saving.
 
-| 入口 | 用途 |
+| URL | Purpose |
 | --- | --- |
-| `http(s)://服务器地址/` | 转到统一服务入口 |
-| `http(s)://服务器地址/lan/` | 所有服务账号登录、接受邀请，按角色使用功能 |
-| `http(s)://服务器地址/lan/admin/` | 兼容旧地址，转到同一入口 |
+| `http(s)://server/` | Redirects to the shared sign-in page |
+| `http(s)://server/lan/` | Sign in, accept invitations and access features assigned to your role |
+| `http(s)://server/lan/admin/` | Redirects older administrator links to the same page |
 
-实际协议、地址和端口以部署配置为准。
+Use the protocol, hostname and port configured for your deployment.
 
-## 执行边界
+### 4. Configure model prices and spending limits
 
-成员的业务文件读写限定在本人目录与管理员授权的共享目录，覆盖文件入口、Bash、Node 代码执行、终端及子 Agent；“完全访问”预设也不能越过账号目录边界。共享目录的只读权限同样约束脚本。
+1. Under **Usage statistics**, enter the input, output, cache-read and cache-write rates for each model in USD per million tokens. Select **Save prices**.
+2. Edit a member’s account to set concurrent task limits and daily or monthly USD budgets. Leave a budget blank for unlimited spending or enter `0` to pause new tasks.
+3. Members can review their own limits and costs under **My account**. Daily and monthly totals follow Beijing time (UTC+8).
 
-执行使用 DSH 随附的原生 Landlock 启动器，不新增系统依赖或独立执行服务。系统运行库与 DSH 程序文件只读，临时文件和配置目录归入成员个人目录，宿主环境中的凭据不传给成员进程。原生隔离校验未通过时，成员执行会被拒绝。
+For accounts with a spending limit, missing prices or unknown usage pause new requests. Running requests settle when they finish, so final costs can exceed the limit.
 
-宿主共享 MCP 和无法验证隔离的第三方工具插件暂不对成员开放，授权不能绕过此限制；服务器本机的宿主工具保持原有能力。网络仍沿用 DSH 与服务器配置，本边界不宣称网络或完整虚拟机隔离。
+## Execution boundaries
 
-当前已在 DSH `0.2.1-rc.2` 的 Linux/WSL 服务端验证；其他 DSH 版本与服务端平台尚未验证。成员设备通过浏览器访问。
+Members can read and write files only in their own directories and authorized shared directories, subject to the permissions on each directory. These rules cover the file manager, Bash, Node.js, terminals and subagents. They also apply to the full-access preset. Scripts must respect read-only shares.
 
-安装包：`@sunbigfly/dsh-multi-user-service`。在同一 profile 更新即可保留账号、会话与文件；更新后刷新已打开的管理页面。早期旧名称的包需先在原 profile 停用、卸载，再安装新包。已有 `dsh-lan` 命令与 `/lan/` 路径继续兼容。
+DSH’s bundled Landlock launcher enforces these restrictions. System libraries and DSH program files are read-only. Temporary files and configuration directories live inside each member’s home directory. Member processes do not receive host credentials. If the native isolation check fails, DSH blocks member execution.
 
-可选运维脚本、备份与恢复见 [配置与运维](docs/operations.md)。这些脚本不是插件运行前提。
+Members cannot use shared host MCP servers or third-party tool plugins whose isolation cannot be verified, even if granted access. Local host tools retain their existing capabilities. Network access follows the DSH and server configuration. Directory restrictions provide neither network nor virtual machine isolation.
 
-MIT License
+This fork targets Linux servers running DSH `0.3.0-rc.2`. Members connect through a browser. See the [release test results](https://github.com/dthu528/dsh-users-manage/releases/tag/v0.1.0) for details on other versions and platforms.
+
+## Upgrades and maintenance
+
+Back up your DSH profile and member data before updating. Keep the same data directories and refresh any open administration pages after the update. Use `dsh-lan` to manage the service and `/lan/` to sign in.
+
+See the [operations guide (Chinese)](docs/operations.md) for optional service scripts, backups and recovery.
+
+[MIT License](LICENSE)

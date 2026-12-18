@@ -3,8 +3,8 @@
     - lanToolOrigins
 - insert:
     - id: multi-user-tool-origins
-      name: '@sunbigfly/dsh-multi-user-service/tool-origins'
+      name: 'dsh-users-manage/tool-origins'
     - id: multi-user-service
-      name: '@sunbigfly/dsh-multi-user-service'
+      name: 'dsh-users-manage'
     - id: member-cli-tools
-      name: '@sunbigfly/dsh-multi-user-service/cli-tools'
+      name: 'dsh-users-manage/cli-tools'

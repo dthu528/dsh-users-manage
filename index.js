@@ -18,7 +18,7 @@ export function createStatusTool(service) {
   return {
     name: 'lan_workspace_status',
     deferLoading: true,
-    description: 'Report DSH Multi-User Service plugin capability status and native DSH execution availability. Does not log in, manage accounts, change permissions, or start project resources.',
+    description: 'Report dsh-users-manage plugin capability status and native DSH execution availability. Does not log in, manage accounts, change permissions, or start project resources.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     isConcurrencySafe: () => true,
     output: {
@@ -146,6 +146,7 @@ export async function createHostIntegration(ctx, { mountMembers = mountMemberHos
         if (args.action === 'admin.completeSetup') return awaitCurrent(() => members.completeSetup(args, caller));
         if (args.action === 'admin.updateBranding') return awaitCurrent(() => members.updateBranding(args, caller));
         if (args.action === 'admin.updateLimits') return awaitCurrent(() => members.updateLimits(args, caller));
+        if (args.action === 'admin.updatePricing') return awaitCurrent(() => members.updatePricing(args, caller));
         if (['admin.content', 'member.content'].includes(args.action)) return awaitCurrent(() => members.administerContent(args, caller));
         if (args.action === 'admin.updateHomeDirectory') return awaitCurrent(() => members.updateHomeDirectory(args, caller));
         if (args.action === 'admin.checkIsolation') return awaitCurrent(() => members.checkIsolation(args, caller));

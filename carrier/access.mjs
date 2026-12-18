@@ -63,9 +63,15 @@ export const MEMBER_SESSION_ACTIONS = Object.freeze([
   // repeating `session/create` with that `sessionId`; without this action on the
   // Session resource the Host refuses the adoption.
   'session/create',
-  'session/attachment', 'session/cancel', 'session/control', 'session/follow',
-  'session/fork', 'session/modelCatalog', 'session/page', 'session/projections',
-  'session/prompt', 'session/rename', 'session/selectModel', 'session/updateQueue',
+  'session/attachment', 'session/cancel', 'session/control', 'session/events', 'session/follow',
+  'session/fork', 'session/observeEvent', 'session/observeProjections', 'session/observeState',
+  'session/page', 'session/projections', 'session/prompt', 'session/rename', 'session/selectModel',
+  'session/state', 'session/updateQueue', 'session/wait',
+  'goals/clear', 'goals/complete', 'goals/create', 'goals/edit', 'goals/get', 'goals/pause', 'goals/resume',
+  'subagents/interruptByUser', 'subagents/selectModelByUser',
+  'fileUploads/upload', 'fileReferences/list', 'sessionReferenceResolver/candidates',
+  'messageFeedback/delete', 'messageFeedback/list', 'messageFeedback/put',
+  'sessionStatus/follow', 'sessionStatus/mark',
   // The native client updates running/activity state from forwarded events.
   // Gateway checks these separately from RPCs, against the same owned Session.
   'event:api-session/status', 'event:api-session/activity',
@@ -79,14 +85,15 @@ export const MEMBER_SESSION_ACTIONS = Object.freeze([
   // Terminal and file panels are addressed by the member's own Agent, so the
   // Carrier checks file previews against the owned cwd; native Bash and terminal
   // providers additionally receive the member's private filesystem view.
-  'terminal/attach', 'terminal/close', 'terminal/create', 'terminal/environment',
-  'terminal/list', 'terminal/rename', 'terminal/retain', 'terminal/shells',
+  'terminal/attach', 'terminal/close', 'terminal/create', 'terminal/environment', 'terminal/handBack',
+  'terminal/list', 'terminal/rename', 'terminal/retain', 'terminal/shells', 'terminal/watch',
   'workspaceFiles/changes', 'workspaceFiles/list', 'workspaceFiles/read',
-  'workspaceFiles/readBytes', 'workspaceFiles/stat',
+  'workspaceFiles/readBytes', 'workspaceFiles/search', 'workspaceFiles/stat', 'officeKit/render',
   // Session bookkeeping a member performs on its own Session from the sidebar.
   'workspace/archiveSession', 'workspace/unarchiveSession',
   'workspace/pinSession', 'workspace/unpinSession',
   'workspace/insertSessionBefore', 'workspace/insertBefore', 'workspace/renameSession',
+  'workspace/archiveAllSessions',
 ]);
 
 /**
@@ -98,7 +105,7 @@ export const MEMBER_SESSION_ACTIONS = Object.freeze([
  */
 export const MEMBER_GLOBAL_ACTIONS = Object.freeze([
   'dynamicCordisRunner/syncInspectManifest', 'dynamicCordisRunner/inventory',
-  'session/create', 'session/list', 'session/search',
+  'session/create', 'session/list', 'session/search', 'models/catalog', 'web/listProviders', 'sessionStatus/follow', 'officeKit/generation',
   // The live-control stream names no Session in its call, so the Gateway decides
   // it on `global`; the Host itself filters the frames to the Sessions this
   // principal may read (`allows()`), which is why the grant stays global.
@@ -166,10 +173,12 @@ export function memberToolPaths(args, cwd, roots = [cwd]) {
  * member made inside the workspace cannot reach a Host file.
  * @returns a denial reason, or `undefined`.
  */
-export async function memberPathDenial(exec, cwd, { realpath, sharedDirectories = [] }) {
+export async function memberPathDenial(exec, cwd, { realpath, sharedDirectories = [], readonlyFiles = [] }) {
   if (!['read', 'read_image', 'write', 'edit', 'glob', 'grep', 'working_directory', 'bash', 'pwsh', 'subagent', 'subagent_fork'].includes(exec?.name)) return undefined;
   const shared = ['bash', 'pwsh', 'working_directory', 'subagent', 'subagent_fork'].includes(exec.name) ? [] : sharedDirectories;
-  const ranges = [{ path: cwd, mode: 'read-write' }, ...shared].sort((a, b) => b.path.length - a.path.length);
+  const readonlyRanges = ['read', 'read_image', 'glob', 'grep'].includes(exec.name)
+    ? readonlyFiles.filter(path => typeof path === 'string').map(path => ({ path, mode: 'read-only' })) : [];
+  const ranges = [{ path: cwd, mode: 'read-write' }, ...shared, ...readonlyRanges].sort((a, b) => b.path.length - a.path.length);
   const paths = memberToolPaths(exec.arguments, cwd, ranges.map(row => row.path));
   const denied = 'Member file tools are limited to this conversation\'s workspace.';
   if (paths === null) return denied;

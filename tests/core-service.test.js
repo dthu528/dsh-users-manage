@@ -218,13 +218,17 @@ test('provider registry is authoritative and shared environment accepts controll
   assert.ok(snapshot.admin.routes[0].provider); assert.ok(!JSON.stringify(snapshot.admin.users).includes('passwordHash'));
 });
 
-test('usage is trusted internal-only, privacy-preserving and unknown independently of zero', async (t) => {
+test('usage is trusted internal-only, role-scoped, privacy-preserving and unknown independently of zero', async (t) => {
   const runtime = {};
-  const { service, createMember } = await setup(t, { runtime });
+  const { service, admin, createMember } = await setup(t, { runtime });
   const alice = await createMember('alice', 'Alice public');
   const bob = await createMember('bob', 'Bob public');
   const { project } = await request(service, 'projects.create', { title: 'Top secret project' }, alice.session);
-  const before = await request(service, 'snapshot', {}, bob.session);
+  const bobBefore = (await request(service, 'snapshot', {}, bob.session)).usage;
+  assert.equal(bobBefore.users.length, 1);
+  assert.equal(bobBefore.users[0].displayName, 'Bob public', 'members never receive other accounts in their snapshot');
+  assert.equal(bobBefore.users[0].totalTokens, null); assert.equal(bobBefore.users[0].calls, null);
+  const before = await request(service, 'snapshot', {}, admin);
   const row = before.usage.users.find((entry) => entry.displayName === 'Alice public');
   assert.equal(row.totalTokens, null); assert.equal(row.calls, null);
   await rejected(request(service, 'recordUsage', { projectId: project.id, totalTokens: 999 }, alice.session), 'INVALID_INPUT');
@@ -233,11 +237,13 @@ test('usage is trusted internal-only, privacy-preserving and unknown independent
   await rejected(service.recordUsage({ projectId: project.id, inputTokens: 1, outputTokens: 2, totalTokens: 2 }, runtime), 'INVALID_INPUT');
   await rejected(service.recordUsage({ projectId: project.id, inputTokens: Number.MAX_SAFE_INTEGER, outputTokens: 1, totalTokens: Number.MAX_SAFE_INTEGER }, runtime), 'INVALID_INPUT');
   await service.recordUsage({ projectId: project.id, inputTokens: 10, outputTokens: 20, totalTokens: 30 }, runtime);
-  let board = (await request(service, 'snapshot', {}, bob.session)).usage;
+  let board = (await request(service, 'snapshot', {}, admin)).usage;
   let aliceRow = board.users.find((entry) => entry.displayName === 'Alice public');
   assert.equal(aliceRow.calls, 1); assert.equal(aliceRow.totalTokens, 30); assert.equal(aliceRow.unknownCalls, 0);
+  const bobAfter = (await request(service, 'usage.list', {}, bob.session));
+  assert.equal(bobAfter.users.length, 1); assert.equal(bobAfter.total, 1); assert.equal(bobAfter.users[0].displayName, 'Bob public');
   await service.recordUsage({ projectId: project.id }, runtime);
-  board = (await request(service, 'snapshot', {}, bob.session)).usage;
+  board = (await request(service, 'snapshot', {}, admin)).usage;
   aliceRow = board.users.find((entry) => entry.displayName === 'Alice public');
   assert.equal(aliceRow.calls, 2); assert.equal(aliceRow.totalTokens, 30); assert.equal(aliceRow.unknownCalls, 1); assert.equal(aliceRow.incomplete, true);
   assert.equal(aliceRow.knownCalls, 1); assert.equal(aliceRow.knownTokens.totalTokens, 30);

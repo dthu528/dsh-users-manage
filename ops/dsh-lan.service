@@ -1,5 +1,5 @@
 [Unit]
-Description=DSH Multi-User Service
+Description=dsh-users-manage
 After=network-online.target
 
 [Service]

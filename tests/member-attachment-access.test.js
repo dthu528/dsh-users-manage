@@ -40,3 +40,13 @@ test('failed persistence does not publish attachment access and corrupt state do
   await access.close();
   assert.equal(access.allows(ALICE, PATH, filePath), false);
 });
+
+test('account attachment paths expose only exact host files for read-only grants', async () => {
+  const backing = store(), access = await new MemberAttachmentAccess(backing).start();
+  await access.record(ALICE, ID, PATH);
+  assert.deepEqual(access.pathsOf(ALICE), [PATH]);
+  assert.deepEqual(access.pathsOf(BOB), []);
+  assert.deepEqual(access.pathsOf('bad-id'), []);
+  await access.close();
+  assert.deepEqual(access.pathsOf(ALICE), []);
+});

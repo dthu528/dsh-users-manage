@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="16 16 96 96" fill="none">
-  <title>DSH 多用户服务</title>
+  <title>dsh-users-manage</title>
   <desc>Three softly colored member nodes meet at one shared workspace on a transparent background.</desc>
   <defs>
     <linearGradient id="members" x1="27" y1="27" x2="96" y2="103" gradientUnits="userSpaceOnUse"><stop stop-color="#78D5CF"/><stop offset=".52" stop-color="#7FA9F7"/><stop offset="1" stop-color="#8878EB"/></linearGradient>

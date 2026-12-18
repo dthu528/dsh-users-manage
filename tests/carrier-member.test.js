@@ -49,6 +49,7 @@ async function fixture(t, options = {}) {
   const auth = new MemberSessions({ core, origin: ORIGIN, ownerOrigin: OWNER });
   const streams = [];
   const ctx = {
+    on(_event, _listener) { return () => {}; },
     webServer: {
       getOrigin: () => OWNER,
       collectIndexInjections: () => OWNER_ROWS,
@@ -384,12 +385,12 @@ test('bundles use canonical /plugins preserving query; assets are contained and 
 
 test('member bundle prepends member identity source ahead of the plugin bundle', async t => {
   const f = await fixture(t); await f.login();
-  const original = "__registry.register({id: '@sunbigfly/dsh-multi-user-service',nativeOwnerFactory:true});";
+  const original = "__registry.register({id: 'dsh-users-manage',nativeOwnerFactory:true});";
   f.ctx.clientModules.fetchBundle = async request => { f.bundles.push(request.url); return new Response(original, { headers: { 'content-type': 'application/javascript', etag: 'owner-etag', 'content-length': String(original.length) } }); };
   const response = await f.carrier.handle(f.request('/lan/plugins/native/client.js?rev=one')), source = await response.text();
   const memberSource = await readFile(new URL('../native-client.js', import.meta.url), 'utf8');
   assert.equal(response.status, 200); assert.ok(source.startsWith(memberSource + '\n'));
-  assert.match(source, /id: '@sunbigfly\/dsh-multi-user-service\/member-client'/);
+  assert.match(source, /id: 'dsh-users-manage\/member-client'/);
   assert.doesNotMatch(source, /class MemberSessionController|class MemberHistory|override.*ClientSessions/);
   assert.ok(source.endsWith(original)); assert.equal(response.headers.get('cache-control'), 'no-store, private');
   assert.equal(response.headers.get('etag'), null); assert.equal(response.headers.get('content-length'), null);
@@ -438,7 +439,7 @@ test('mount registers the protected root, own prefix and exact upgrade, and full
   const f = await fixture(t); let muxClosed = 0;
   await f.login();
   const dispose = await mountMemberCarrier(f.ctx, { auth: f.auth, frontendDist: f.root, memberOrigin: ORIGIN }, { mux: { handleUpgrade() {}, async close() { muxClosed++; } } });
-  assert.deepEqual(f.registrations.map(({ kind, path }) => ({ kind, path })), [{ kind: 'exact', path: '/' }, { kind: 'prefix', path: '/lan' }, { kind: undefined, path: '/lan/api/remote.mux' }]);
+  assert.deepEqual(f.registrations.map(({ kind, path }) => ({ kind, path })), [{ kind: 'prefix', path: '/lan' }, { kind: undefined, path: '/lan/api/remote.mux' }]);
   await dispose(); await dispose(); assert.equal(muxClosed, 1); assert.equal(f.registrations.length, 0);
   assert.ok(f.peers.every(peer => peer.signal.aborted));
 });

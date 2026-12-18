@@ -50,5 +50,13 @@ export class MemberAttachmentAccess {
     if (!grants.some(grant => grant.id === id && grant.path === null)) return false;
     try { return memberPath(fileHostPath({ attachmentId: id, name: match[3] })) === candidate; } catch { return false; }
   }
+  /** Exact host paths of attachments this account uploaded, for read-only
+   * tool and execution grants. Legacy digest-only grants have no host path. */
+  pathsOf(userId) {
+    if (this.#closed || !USER.test(userId)) return [];
+    return [...new Set((this.#state.grants[userId] ?? [])
+      .map(grant => grant.path)
+      .filter(path => typeof path === 'string' && memberPath(path) === path))];
+  }
   async close() { this.#closed = true; await this.#queue; }
 }

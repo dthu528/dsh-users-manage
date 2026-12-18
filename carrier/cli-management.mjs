@@ -7,7 +7,7 @@ import { ExecutionCatalog, cliRuntimePaths, executionConfiguration, suggestedExe
 import { LanError, reject } from '../core/errors.js';
 import * as v from '../core/validation.js';
 
-const modules = new Set(['@local/dsh-multi-user-service/cli-tools', '@sunbigfly/dsh-multi-user-service/cli-tools']);
+const modules = new Set(['dsh-users-manage/cli-tools']);
 const fields = ['id','label','enabled','command','args','readOnlyPaths','environment','credentials'];
 const revision = config => createHash('sha256').update(JSON.stringify(config)).digest('hex');
 function toolsOf(tools) {

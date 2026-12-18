@@ -60,7 +60,7 @@ function load({ flag, fetcher, react = reactMock(), timer = timers() } = {}) {
   const context = createContext({ window, AbortController, setTimeout: timer.setTimeout, clearTimeout: timer.clearTimeout,
     fetch: async (url, options) => { const request = { url, ...options, fields: JSON.parse(options.body) }; requests.push(request); return fetcher ? fetcher(request) : success(snapshot()); } });
   new Script(source, { filename: 'native-client.js' }).runInContext(context);
-  assert.equal(registration.id, '@sunbigfly/dsh-multi-user-service/member-client');
+  assert.equal(registration.id, 'dsh-users-manage/member-client');
   const exports = registration.factory(name => { imports.push(name); assert.equal(name, 'react'); return react.React; });
   return { exports, requests, imports, window, timer, react };
 }

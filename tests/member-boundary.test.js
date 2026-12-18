@@ -134,7 +134,7 @@ test('real native Bash and Node PTC cannot cross the account boundary even in fu
     assert.notEqual(bash.value.exitCode, 0);
     const runtime = f.services.get('ptcRuntime');
     const policy = { mode, workspaceRoot: f.cwd, sessionId: f.agent.id };
-    const spec = runtime.resolve({ program: `const fs=await import('node:fs/promises');await fs.writeFile('ptc-own.txt','PTC_OK');let outside=false;try{await fs.readFile(${JSON.stringify(f.canary)});outside=true}catch{}return {own:await fs.readFile('ptc-own.txt','utf8'),outside};`, bindings: [], cwd: f.cwd, sandboxPolicy: policy, signal: AbortSignal.timeout(10000) });
+    const spec = runtime.resolve({ program: `const fs=await import('node:fs/promises');await fs.writeFile('ptc-own.txt','PTC_OK');let outside=false;try{await fs.readFile(${JSON.stringify(f.canary)});outside=true}catch{};({own:await fs.readFile('ptc-own.txt','utf8'),outside});`, bindings: [], cwd: f.cwd, sandboxPolicy: policy, signal: AbortSignal.timeout(10000) });
     const result = await runtime.run({ ...spec, sandboxPolicy: policy });
     assert.deepEqual(result.value, { own: 'PTC_OK', outside: false }, JSON.stringify(result));
   }
@@ -168,4 +168,19 @@ test('the real native PTY remains usable but cannot read another account file', 
   const reading = (async () => { for await (const chunk of handle.output) output += chunk.toString(); })();
   const result = await handle.done; await reading;
   assert.match(output, /tty-ok/); assert.doesNotMatch(output, /synthetic-only/); assert.notEqual(result.exitCode, 0);
+});
+
+test('own uploaded attachments are readable by member process tools but never other files', nativeTest, async t => {
+  const f = await fixture(t), attachments = join(f.root, 'dsh-home', 'attachments');
+  await mkdir(attachments, { recursive: true });
+  const own = join(attachments, 'own.docx'), other = join(attachments, 'other.docx');
+  await writeFile(own, 'OWN_ATTACHMENT', { mode: 0o400 }); await writeFile(other, 'OTHER_ATTACHMENT', { mode: 0o400 });
+  const allowed = f.boundary.confine(['/usr/bin/cat', own], { ...f.binding, attachmentFiles: [own] });
+  const read = spawnSync(allowed.argv[0], allowed.argv.slice(1), { encoding: 'utf8' });
+  assert.equal(read.status, 0, JSON.stringify(read)); assert.equal(read.stdout, 'OWN_ATTACHMENT');
+  const denied = f.boundary.confine(['/usr/bin/cat', other], { ...f.binding, attachmentFiles: [own] });
+  const blocked = spawnSync(denied.argv[0], denied.argv.slice(1), { encoding: 'utf8' });
+  assert.notEqual(blocked.status, 0, 'another account attachment is never readable');
+  assert.equal(await memberPathDenial({ name: 'read', arguments: { file_path: own } }, f.cwd, { realpath, readonlyFiles: [own] }), undefined);
+  assert.match(await memberPathDenial({ name: 'write', arguments: { file_path: own, content: 'bad' } }, f.cwd, { realpath, readonlyFiles: [own] }), /limited/);
 });

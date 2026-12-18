@@ -22,7 +22,7 @@ const index = {
     icon, author: repo.pathname.split('/')[1], homepage: pkg.homepage,
     repository: { url: repository },
     metadata: { keywords: pkg.keywords },
-    versions: [{ version: pkg.version, publishTimestamp: Math.floor(Date.now() / 1000), source: { type: 'git', url: pkg.repository.url, commit }, engines: { dsh: '0.2.1-rc.2' } }],
+    versions: [{ version: pkg.version, publishTimestamp: Math.floor(Date.now() / 1000), source: { type: 'git', url: pkg.repository.url, commit }, engines: { dsh: pkg.engines.dsh } }],
   }],
 };
 await mkdir(new URL('../output/', import.meta.url), { recursive: true });

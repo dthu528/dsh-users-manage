@@ -14,13 +14,13 @@ export class MemberModels {
     this.#core = core; this.#cap = hostCapability; this.#ownership = ownership; this.#ctx = ctx;
   }
   userOf(sessionId) {
-    return this.#ownership.ownerOf(sessionId) ?? this.#ownership.bindingForCwd(this.#ctx.agents.get(sessionId)?.session?.header?.cwd)?.userId;
+    return this.#ownership.ownerOf(sessionId) ?? this.#ownership.bindingForCwd(this.#ctx.agents?.get?.(sessionId)?.session?.header?.cwd)?.userId;
   }
   forTool(agent, operation) {
     // Shared native schedulers explicitly clear this boundary. A separate ALS
     // would survive that clearing and attribute another user's timer to the
     // account that happened to create the scheduler's last wakeup.
-    if (this.#ctx.agents.withInitiator) return this.#ctx.agents.withInitiator(agent, operation);
+    if (this.#ctx.agents?.withInitiator) return this.#ctx.agents.withInitiator(agent, operation);
     const userId = this.userOf(agent.id);
     return userId ? this.#context.run(userId, operation) : operation();
   }
@@ -37,7 +37,7 @@ export class MemberModels {
   }
   requestUser(options) {
     const explicit = this.userOf(options.sessionId);
-    const initiator = this.#ctx.agents.currentInitiator?.();
+    const initiator = this.#ctx.agents?.currentInitiator?.();
     const causal = this.#context.getStore() ?? (initiator ? this.userOf(initiator.id) : undefined);
     if (causal && explicit && causal !== explicit) denied();
     return causal ?? explicit;
@@ -81,13 +81,17 @@ export class MemberModels {
     if (!userId) return;
     const cut = this.capture(userId);
     try {
-      const current = this.#ctx.get('sessionProjections')?.stateOf(agent.session, 'modelSelection')?.next;
+      const raw = this.#ctx.get('sessionData')?.getState(agent.session.readonlyView?.() ?? agent.session, 'modelSelection')?.value;
+      const current = agent.model?.recordedSelection?.() ?? raw?.pending ?? raw?.lastUsed ?? null;
       if (cut.routes.some(route => same(route, current))) return;
       const requested = current ?? this.#ctx.get('agentDefaultModel')?.currentSelection();
       const resolved = requested ? await this.#ctx.llm.resolveCallConfig(requested).catch(() => null) : null;
       cut.assertCurrent();
       const preferred = cut.routes.find(route => route.id === cut.defaultRouteId) ?? cut.routes.find(route => same(route, resolved)) ?? cut.routes[0];
-      if (preferred) originalOf(controller).agents.selectForNextRequest(agent, selectionOf(preferred));
+      if (preferred) {
+        if (agent.model?.select) agent.model.select(selectionOf(preferred));
+        else originalOf(controller).agents?.selectForNextRequest?.(agent, selectionOf(preferred));
+      }
     } finally { cut.close(); }
   }
   catalog(userId, source) {

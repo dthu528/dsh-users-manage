@@ -90,9 +90,9 @@ function messageOf(event) {
  * the public persistence lease and durable barrier, retaining single-writer
  * ownership even when another client resumes the Session concurrently. */
 export async function renameNativeSession({ ctx, normalizeTitle, publish = async () => {} }, request) {
-  const titles = ctx.get('sessionTitle'), persistence = ctx.get('sessionPersistence'), sessions = ctx.get('sessions');
+  const titles = ctx.get('sessionTitle'), persistence = ctx.get('sessionPersistence'), sessions = ctx.get('sessions'), sessionData = ctx.get('sessionData');
   const cache = ctx.get('sessionProjectionCache');
-  if (!titles || !persistence) reject('ADMIN_SESSION_UNAVAILABLE', 'Native session titles are unavailable.', 503);
+  if (!titles || !persistence || !sessionData) reject('ADMIN_SESSION_UNAVAILABLE', 'Native session titles are unavailable.', 503);
   const live = sessions.get(request.sessionId);
   if (live) {
     const accepted = titles.rename(live, request.title);
@@ -101,20 +101,28 @@ export async function renameNativeSession({ ctx, normalizeTitle, publish = async
   }
   const title = normalizeTitle(request.title, titles.config.maxTitleBytes);
   if (!title) reject('INVALID_INPUT', 'A nonempty session title is required.');
-  let writer;
-  try { writer = await persistence.open(request.sessionId, 'write'); }
+  let data;
+  try { data = await sessionData.open(request.sessionId, { mode: 'write' }); }
   catch (error) { if (error.name === 'SessionAlreadyOwnedError') reject('ADMIN_SESSION_BUSY', 'The session is changing. Refresh and retry.', 409); throw error; }
   let seq;
   try {
-    const { events } = await writer.read(); seq = events.length;
-    const event = { seq, time: Date.now(), type: 'session/title', data: { title, messageSeqs: [], source: { kind: 'user' } } };
-    await writer.append([event]);
-    await writer.flush();
+    seq = data.seq;
+    data.append([{ seq, time: Date.now(), type: 'session/title', data: { title, messageSeqs: [], source: { kind: 'user' } } }]);
+    await data.flush();
     if (cache) {
-      const prepared = sessions.prepare(request.sessionId, { meta: structuredClone(writer.header), inheritedEventCount: writer.inheritedEventCount, seed: structuredClone([...events, event]), eventState: 'detached' });
-      await cache.write(prepared);
+      const snapshot = data.getStates(), rows = {};
+      for (const [key, meta] of Object.entries(snapshot.meta)) {
+        if (meta.stateVersion === undefined) continue;
+        rows[key] = { ver: meta.stateVersion, seq: meta.seq, val: structuredClone(snapshot.states[key]) };
+      }
+      const header = data.header;
+      await cache.put(request.sessionId, {
+        formatVersion: header.version, createdAt: header.createdAt,
+        ...(header.cwd === undefined ? {} : { cwd: header.cwd }),
+        isSeeded: header.isSeeded, inheritedEventCount: data.inheritedEventCount,
+      }, rows);
     }
-  } finally { await writer.close(); }
+  } finally { await data.close(); }
   await publish(request.sessionId);
   return { title, seq };
 }

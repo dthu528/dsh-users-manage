@@ -49,6 +49,7 @@ const spec = name => ({ name, version: 1, layout: 'single', tables: { state: { v
 
 /** One carrier over the existing Host; no duplicate Agent graph or worker. */
 export async function mountMemberHost(ctx, { core, coreStore, hostCapability, updateProviders, catalog, config = {} }) {
+  const { NativeToolRegistry } = await import(pathToFileURL(resolveHostPackage('@deepseek-ai/dsh-tools/pipeline')).href);
   const ownerOrigin = ctx.webServer.getOrigin();
   const memberOrigin = memberEntry({ ownerOrigin, memberOrigin: config.memberOrigin });
   const domains = [], cleanup = [];
@@ -103,7 +104,8 @@ export async function mountMemberHost(ctx, { core, coreStore, hostCapability, up
     cleanup.push(() => previewFiles.dispose());
     cleanup.push(() => previewHistory.dispose());
     const administration = new Administration({ core, ownership: { entriesOf: id => ownership.entriesOf(id) }, homes, previews, recycleStore: await open(prefix + '_recycle'),
-      sessions: { list: request => contentCall('session/list', { _request: request }), inspect: (...args) => ctx.get('sessionController').inspect(...args),
+      sessions: { list: request => contentCall('session/list', { _request: request }),
+        inspect: async (id, signal) => { const observation = await ctx.get('sessionQuery').observeSession(id, { projectionMode: 'none', signal }); try { return { events: observation.events }; } finally { observation[Symbol.dispose]?.(); } },
         rename: request => renameNativeSession({ ctx, normalizeTitle: normalizeSessionTitle, publish: publishAdministrativeTitle }, request),
         cancel: request => { const agent = ctx.agents.get(request.sessionId); agent?.cancel({ kind: 'user' }, { keepInbox: true }); return { accepted: Boolean(agent) }; } },
       archiveChanged: (userId, ids) => ctx.emit('lan-workspace/archives-changed', userId, ids) });
@@ -114,6 +116,15 @@ export async function mountMemberHost(ctx, { core, coreStore, hostCapability, up
     cleanup.push(() => ownership.close());
     projects = nativeMemberSessions({ ctx, ownership, runtime });
     const models = new MemberModels({ core, hostCapability, ownership, ctx });
+    const attachmentAccess = await new MemberAttachmentAccess(await open(prefix + '_attachment_access')).start(async () => {
+      const snapshot = await coreStore.load(), legacy = [];
+      for (const user of snapshot?.users ?? []) {
+        const home = await homes.own(user.id);
+        if (home?.path) legacy.push({ userId: user.id, ids: await readMemberAttachments({ home: home.path }) });
+      }
+      return legacy;
+    });
+    cleanup.push(() => attachmentAccess.close());
     const runtimePaths = [process.execPath, resolve(dirname(resolveHostPackage('@deepseek-ai/dsh/package.json')), '../..')];
     const dshHome = process.env.DSH_HOME || resolve(homedir(), '.dsh');
     const protectedRoots = [...['storages', 'sessions', 'attachments', 'profiles', 'settings.yaml', 'cordis.yml', 'auth.json', 'cli-tools'].map(path => resolve(dshHome, path)), resolve(homedir(), '.local/share/dsh-lan'), resolve(homedir(), '.local/share/dsh-lan-backups'), resolve(homedir(), '.ssh'), resolve(homedir(), '.codex/auth.json'), resolve(homedir(), '.codex/config.toml')];
@@ -141,7 +152,7 @@ export async function mountMemberHost(ctx, { core, coreStore, hostCapability, up
         const service = context.get(name);
         if (!service) continue;
         const original = service[Symbol.for('cordis.original')] ?? service;
-        if (!resourceBindings.has(original)) resourceBindings.set(original, install(service, { models, capabilities, ownership, origins }));
+        if (!resourceBindings.has(original)) resourceBindings.set(original, install(service, { models, capabilities, ownership, origins, attachmentAccess }));
       }
     };
     for (const name of ['tools', 'mcpResources', 'systemPrompt']) {
@@ -159,7 +170,7 @@ export async function mountMemberHost(ctx, { core, coreStore, hostCapability, up
       if (!binding || binding.userId !== userId) reject('MEMBER_EXECUTION_DENIED', 'Member execution requires its private workspace.', 403);
       capabilities.policy(userId);
       const home = memberHome(binding);
-      return { ...binding, home, sharedDirectories: capabilities.directories(userId), protectedRoots: [...protectedRoots, ...ownership.privateRoots().filter(root => root !== home)] };
+      return { ...binding, home, sharedDirectories: capabilities.directories(userId), attachmentFiles: attachmentAccess.pathsOf(userId), protectedRoots: [...protectedRoots, ...ownership.privateRoots().filter(root => root !== home)] };
     };
     const bindingForExecution = spec => {
       const candidate = ownership.bindingForCwd(spec.cwd);
@@ -173,7 +184,7 @@ export async function mountMemberHost(ctx, { core, coreStore, hostCapability, up
       const binding = ownership.bindingForCwd(cwd);
       if (!binding || binding.userId !== userId || typeof spec.cwd !== 'string') reject('MEMBER_EXECUTION_DENIED', 'Member execution requires its private account directory.', 403);
       const home = memberHome(binding);
-      return { ...binding, home, sharedDirectories: capabilities.directories(userId), protectedRoots: [...protectedRoots, ...ownership.privateRoots().filter(root => root !== home)] };
+      return { ...binding, home, sharedDirectories: capabilities.directories(userId), attachmentFiles: attachmentAccess.pathsOf(userId), protectedRoots: [...protectedRoots, ...ownership.privateRoots().filter(root => root !== home)] };
     };
     const executionBindings = new Map(), executionToolRuntime = new AsyncLocalStorage();
     const withExecutionPaths = (binding, cli) => {
@@ -231,15 +242,6 @@ export async function mountMemberHost(ctx, { core, coreStore, hostCapability, up
     };
     const rootSkills = ctx.inject(['skills'], child => { ensureSkills(child.get('skills')); });
     cleanup.push(() => rootSkills.dispose());
-    const attachmentAccess = await new MemberAttachmentAccess(await open(prefix + '_attachment_access')).start(async () => {
-      const snapshot = await coreStore.load(), legacy = [];
-      for (const user of snapshot?.users ?? []) {
-        const home = await homes.own(user.id);
-        if (home?.path) legacy.push({ userId: user.id, ids: await readMemberAttachments({ home: home.path }) });
-      }
-      return legacy;
-    });
-    cleanup.push(() => attachmentAccess.close());
     const isolation = createIsolationCheck({ core, runtime });
     const updateHomeDirectory = createHomeDirectoryController({ core, homes });
     let auth;
@@ -344,15 +346,17 @@ export async function mountMemberHost(ctx, { core, coreStore, hostCapability, up
       ensureSkills(ctx.get('agentPresets')?.serviceFor(agent, 'skills') ?? scope.get('skills'));
       scope.effect(() => {
         const policy = capabilities.policy(binding.userId);
-        const inherited = scope.tools.schemas(scopeParentOf(agent));
+        const scopeKey = scopeOf(scope) ?? agent;
+        const inherited = [...scope.tools.names(scopeKey).restrictable].map(name => ({ name }));
         const names = memberToolAllow(inherited);
         const allow = names.filter(name => capabilities.toolAllowed(policy, name, agent));
+        const usesPtc = scope.tools.selectRoot(agent)?.get?.('run_code', agent) !== undefined;
         const disposers = [
-          ...(!capabilities.toolAllowed(policy, 'run_code', agent) && scope.tools.modeFor(agent) !== 'native' ? [scope.tools.presentAs('native')] : []),
+          ...(!capabilities.toolAllowed(policy, 'run_code', agent) && usesPtc ? [scope.tools.setRoot(new NativeToolRegistry())] : []),
           scope.tools.restrict(policy.toolMode === 'whitelist' ? { allow } : { deny: names.filter(name => !allow.includes(name)) }),
           scope.tools.guard(exec => capabilities.toolDenial(exec, modeOf(exec?.agent?.session ?? agent.session))),
           scope.on('tools/pre-execute', async (exec, next) => {
-            const reason = await memberPathDenial(exec, cwd, { realpath, sharedDirectories: capabilities.directories(binding.userId) });
+            const reason = await memberPathDenial(exec, cwd, { realpath, sharedDirectories: capabilities.directories(binding.userId), readonlyFiles: attachmentAccess.pathsOf(binding.userId) });
             return reason === undefined ? models.forTool(agent, next) : { kind: 'deny', reason };
           }),
         ];
@@ -362,21 +366,27 @@ export async function mountMemberHost(ctx, { core, coreStore, hostCapability, up
     const homeSnapshot = async (snapshot, { section = 'full' } = {}, revalidate) => {
       const withUsage = section === 'full' || section === 'usage';
       const withCatalog = section === 'full' || section === 'catalog';
-      const usageBoard = withUsage ? await usage.refresh() : snapshot.usage;
+      if (withUsage) {
+        await usage.refresh();
+        if (revalidate) snapshot = await revalidate();
+      }
       await synchronizeHomes();
       let toolCatalog, skillCatalog, agentPresetCatalog, permissionPresetCatalog, pluginCatalog, mcpCatalog, cliCatalog, unAttributedTools, skillCatalogComplete = true;
       if (withCatalog && (snapshot.admin || snapshot.preferences)) {
         cliCatalog = [...(ctx.get('lanCliTools')?.catalog() ?? []), ...(await ctx.get('lanCliTools')?.execution?.catalog() ?? [])];
-        const names = new Set(ctx.tools.schemas().map(row => row.name));
+        const names = new Set(ctx.tools.visible().keys());
         const skills = new Map();
         const plugins = new Map(), servers = new Set(), unknown = new Set();
         const collectResources = (context, scope) => {
-          for (const definition of context.tools.view(scope).visible.values()) {
-            const source = toolOrigin(origins, definition, context);
-            if (!source) { unknown.add(definition.name); continue; }
-            const entry = plugins.get(source.plugin) ?? { id: source.plugin, label: source.plugin, tools: new Set() };
-            entry.tools.add(definition.name); plugins.set(source.plugin, entry);
-            if (source.mcpServer) servers.add(source.mcpServer);
+          for (const candidate of context.tools.visible(scope).values()) {
+            for (const definition of candidate?.definitions ?? [candidate]) {
+              if (!definition || typeof definition.name !== 'string') continue;
+              const source = toolOrigin(origins, definition, context);
+              if (!source) { unknown.add(definition.name); continue; }
+              const entry = plugins.get(source.plugin) ?? { id: source.plugin, label: source.plugin, tools: new Set() };
+              entry.tools.add(definition.name); plugins.set(source.plugin, entry);
+              if (source.mcpServer) servers.add(source.mcpServer);
+            }
           }
           for (const name of context.get('mcpResources')?.layers.merge(scope, layer => layer.servers).keys() ?? []) servers.add(name);
         };
@@ -390,7 +400,7 @@ export async function mountMemberHost(ctx, { core, coreStore, hostCapability, up
           const cold = createScope(ctx, {}, { parent: lease.key });
           try {
             collectResources(cold.ctx, lease.key);
-            for (const row of ctx.tools.schemas(lease.key)) names.add(row.name);
+            for (const name of ctx.tools.visible(lease.key).keys()) names.add(name);
             const service = presets.serviceFor({ ctx: cold.ctx }, 'skills') ?? ctx.get('skills');
             if (service) {
               try {
@@ -413,7 +423,7 @@ export async function mountMemberHost(ctx, { core, coreStore, hostCapability, up
       const personalCatalog = withCatalog && snapshot.preferences ? Object.fromEntries([
         ['skills', skillCatalog], ['agentPresets', agentPresetCatalog], ['permissionPresets', permissionPresetCatalog], ['plugins', pluginCatalog], ['mcpServers', mcpCatalog], ['cliTools', cliCatalog],
       ].map(([field, rows]) => [field, (rows ?? []).filter(row => !['plugins', 'mcpServers'].includes(field) || row.memberIsolated).filter(row => snapshot.preferences.granted[field] === null || snapshot.preferences.granted[field].includes(row.id)).map(row => ({ id: row.id, label: row.label ?? row.name ?? row.id, ...(row.description ? { description: row.description } : {}) }))])) : null;
-      return { ...snapshot, memberUrl: setup.state.memberOrigin + '/lan/', ...(personalCatalog ? { preferences: { ...snapshot.preferences, catalog: personalCatalog, skillCatalogComplete, directoryBoundary: executionBoundary.snapshot() } } : {}), branding: branding.snapshot(), usage: withUsage ? usageBoard : snapshot.usage, limits: limits.snapshot(snapshot.user.id), capabilities: { ...snapshot.capabilities, ...projects.capabilities(), directoryBoundary: executionBoundary.snapshot() }, home: publicHome(await homes.own(snapshot.user.id)),
+      return { ...snapshot, memberUrl: setup.state.memberOrigin + '/lan/', ...(personalCatalog ? { preferences: { ...snapshot.preferences, catalog: personalCatalog, skillCatalogComplete, directoryBoundary: executionBoundary.snapshot() } } : {}), branding: branding.snapshot(), usage: limits.usageBoard(snapshot.usage), pricing: limits.pricingSnapshot(), limits: limits.snapshot(snapshot.user.id), capabilities: { ...snapshot.capabilities, ...projects.capabilities(), directoryBoundary: executionBoundary.snapshot() }, home: publicHome(await homes.own(snapshot.user.id)),
         ...(snapshot.admin ? { admin: { ...snapshot.admin, users: snapshot.admin.users.map(user => ({ ...user, limits: limits.snapshot(user.id) })), ...(withCatalog ? { toolCatalog, skillCatalog, skillCatalogComplete, agentPresetCatalog, permissionPresetCatalog, pluginCatalog, mcpCatalog, cliCatalog, unAttributedTools } : {}), homeDirectory: await homes.policy(), setup: setup.snapshot(), isolationCheck: isolation.snapshot() } } : {}) };
     };
     async function accountChanged(args, result) {
@@ -457,12 +467,13 @@ export async function mountMemberHost(ctx, { core, coreStore, hostCapability, up
       if (request.action === 'admin.completeSetup') return setup.complete(request, caller);
       if (request.action === 'admin.updateBranding') return branding.update(request, caller);
       if (request.action === 'admin.updateLimits') return limits.update(request, caller);
+      if (request.action === 'admin.updatePricing') return limits.updatePricing(request, caller);
       if (['admin.content', 'member.content'].includes(request.action)) return administration.execute(request, caller);
       if (request.action === 'admin.updateHomeDirectory') return updateHomeDirectory(request, caller);
       if (request.action === 'admin.checkIsolation') return isolation.check(request, caller);
       await validateAccess(request, caller);
       const result = await core.execute(request, caller);
-      if (request.action === 'usage.list') { await usage.refresh(); return core.execute(request, caller); }
+      if (request.action === 'usage.list') { await usage.refresh(); return limits.usageBoard(await core.execute(request, caller)); }
       if (request.action === 'admin.getUser') return { ...result, user: { ...result.user, limits: limits.snapshot(result.user.id) } };
       if (request.action === 'admin.listUsers' && request.summary !== true) return { ...result, items: result.items.map(user => ({ ...user, limits: limits.snapshot(user.id) })) };
       if (request.action === 'status') return { ...result, branding: branding.snapshot() };
@@ -527,9 +538,10 @@ export async function mountMemberHost(ctx, { core, coreStore, hostCapability, up
       setupSnapshot: () => setup.snapshot(), completeSetup: (request, caller) => setup.complete(request, caller), prepareRequest: request => setup.defaults(request),
       brandingSnapshot: () => branding.snapshot(), updateBranding: (request, caller) => branding.update(request, caller),
       updateLimits: (request, caller) => limits.update(request, caller),
+      updatePricing: (request, caller) => limits.updatePricing(request, caller),
       userDetails: result => ({ ...result, user: { ...result.user, limits: limits.snapshot(result.user.id) } }),
       userPage: result => ({ ...result, items: result.items.map(user => ({ ...user, limits: limits.snapshot(user.id) })) }),
-      usagePage: async (request, caller) => { await usage.refresh(); return core.execute(request, caller); },
+      usagePage: async (request, caller) => { await usage.refresh(); return limits.usageBoard(await core.execute(request, caller)); },
       administerContent: (request, caller) => administration.execute(request, caller),
       checkIsolation: isolation.check, accountChanged, operateBrowser, manageCliTools: (request,caller)=>cliManagement.execute(request,caller), setOwnerAction(handler) { ownerBridge.current = handler; }, close };
   } catch (error) {

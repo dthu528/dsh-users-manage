@@ -56,7 +56,7 @@ def service(*args):
 def packed_file(output, directory):
     value = json.loads(output)
     rows = value if isinstance(value, list) else list(value.values()) if isinstance(value, dict) else []
-    if len(rows) != 1 or not isinstance(rows[0], dict) or rows[0].get('name') != '@sunbigfly/dsh-multi-user-service': raise ValueError('Unexpected npm package metadata')
+    if len(rows) != 1 or not isinstance(rows[0], dict) or rows[0].get('name') != 'dsh-users-manage': raise ValueError('Unexpected npm package metadata')
     name = rows[0].get('filename')
     if not isinstance(name, str) or Path(name).name != name or not name.endswith('.tgz'): raise ValueError('Invalid npm archive name')
     path = Path(directory) / name

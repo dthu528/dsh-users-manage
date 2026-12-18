@@ -237,7 +237,8 @@ test('usage pages search account names and status without exposing private accou
   await f.store.save(stored);
   const core = new LanService({ store: f.store }); await core.start(); t.after(() => core.close());
   const member = await core.execute({ action: 'login', username: 'member', password });
-  const list = fields => core.execute({ action: 'usage.list', ...fields }, { token: member.token });
+  const adminLogin = await core.execute({ action: 'login', username: 'owner', password });
+  const list = fields => core.execute({ action: 'usage.list', ...fields }, context(adminLogin));
   const first = await list({}); assert.equal(first.users.length, 10); assert.equal(first.total, 23); assert.equal(first.pages, 3);
   const second = await list({ page: 1 }); assert.equal(second.users[0].displayName, 'Team 8'); assert.equal(second.users.length, 10);
   const found = await list({ query: 'USAGE-20', status: 'disabled' }); assert.equal(found.total, 1); assert.equal(found.users[0].displayName, 'Team 20'); assert.equal(found.users[0].totalTokens, null);
@@ -247,8 +248,14 @@ test('usage pages search account names and status without exposing private accou
   for (const fields of [{ page: -1 }, { pageSize: 1000 }, { status: 'invalid' }, { summary: true }]) await assert.rejects(list(fields), { code: 'INVALID_INPUT' });
   await assert.rejects(core.execute({ action: 'usage.list' }), { code: 'UNAUTHENTICATED' });
   assert.doesNotMatch(JSON.stringify(second), /password|routeIds|directories|csrf|userId|username|tokenHash/);
+  const memberList = fields => core.execute({ action: 'usage.list', ...fields }, { token: member.token });
+  const own = await memberList({}); assert.equal(own.users.length, 1); assert.equal(own.total, 1); assert.equal(own.users[0].displayName, 'Member');
+  const hidden = await memberList({ query: 'USAGE-20' }); assert.equal(hidden.users.length, 0, 'members cannot search other accounts');
+  assert.doesNotMatch(JSON.stringify(own), /Team |usage-|password|routeIds|directories|csrf|userId|username|tokenHash/);
   const snapshot = await core.execute({ action: 'snapshot', section: 'usage' }, context(member));
-  assert.equal(snapshot.usage.users.length, 10); assert.equal(snapshot.usage.total, 23);
+  assert.equal(snapshot.usage.users.length, 1); assert.equal(snapshot.usage.total, 1); assert.equal(snapshot.usage.users[0].displayName, 'Member');
+  const adminSnapshot = await core.execute({ action: 'snapshot', section: 'usage' }, context(adminLogin));
+  assert.equal(adminSnapshot.usage.users.length, 10); assert.equal(adminSnapshot.usage.total, 23);
 });
 
 test('only one concurrent update of the same account revision commits', async t => {

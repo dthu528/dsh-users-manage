@@ -24,11 +24,11 @@ const GRAPH = Object.freeze({
   entries: Object.freeze([
     { id: '@deepseek-ai/dsh-client-ui-shell', url: 'plugins/??dsh-client-ui-shell/client.js&rev=1', rev: '1' },
     { id: '@deepseek-ai/dsh-client-ui-chat', url: 'plugins/??dsh-client-ui-chat/client.js&rev=1', rev: '1' },
-    { id: '@sunbigfly/dsh-multi-user-service', url: 'plugins/??@sunbigfly/dsh-multi-user-service/client.js&rev=1', rev: '1' },
+    { id: 'dsh-users-manage', url: 'plugins/??dsh-users-manage/client.js&rev=1', rev: '1' },
   ]),
   batches: Object.freeze([
     { phase: 'bootstrap', url: 'plugins/??dsh-client-ui-shell/client.js&rev=1', rev: '1', entries: ['@deepseek-ai/dsh-client-ui-shell'] },
-    { phase: 'application', url: 'plugins/??dsh-client-ui-chat/client.js&rev=1', rev: '1', entries: ['@deepseek-ai/dsh-client-ui-chat', '@sunbigfly/dsh-multi-user-service'] },
+    { phase: 'application', url: 'plugins/??dsh-client-ui-chat/client.js&rev=1', rev: '1', entries: ['@deepseek-ai/dsh-client-ui-chat', 'dsh-users-manage'] },
   ]),
 });
 
@@ -228,14 +228,14 @@ test('member catalogs are filtered and Host provider configuration cannot be rea
   };
   const f = await fixture(t, { models, respond(request) {
     const method = new URL(request.url).pathname.split('/api/')[1];
-    const value = method === 'session/modelCatalog' ? source : method === 'settings/describe'
+    const value = method === 'models/catalog' ? source : method === 'settings/describe'
       ? { namespaces: [{ ns: 'llm-provider', value: { apiKey: 'synthetic-private-key' } }, { ns: 'mcp', value: { token: 'synthetic-secret' } }, { ns: 'ui-preview', value: { seen: true } }] }
       : [{ id: 'allowed' }, { id: 'denied' }];
     return new Response(JSON.stringify({ type: 'server-response', result: { ok: true, value } }), { headers: { 'content-type': 'application/json' } });
   } });
   await f.login();
   const call = (method, args = {}) => f.carrier.handle(f.request('/lan/api/' + method, { method: 'POST', headers: { 'content-type': 'application/json', 'x-lan-csrf': CSRF }, body: envelope(method, args) }));
-  assert.deepEqual((await (await call('session/modelCatalog')).json()).result.value, { groups: [{ id: 'allowed' }] });
+  assert.deepEqual((await (await call('models/catalog')).json()).result.value, { groups: [{ id: 'allowed' }] });
   assert.deepEqual((await (await call('llm/listProviders')).json()).result.value, [{ id: 'allowed' }]);
   assert.deepEqual((await (await call('llm/listConfigurableProviders')).json()).result.value, [{ id: 'allowed' }]);
   const settings = await (await call('settings/describe')).json();
@@ -602,6 +602,7 @@ test('teardown disposes peers, upgrade route, prefix route and the member mux', 
   const core = { async execute() { return { token: TOKEN, csrf: CSRF, user: { ...USER } }; } };
   const auth = new MemberSessions({ core, origin: ORIGIN, ownerOrigin: OWNER });
   const ctx = {
+    on(_event, _listener) { return () => {}; },
     webServer: {
       getOrigin: () => OWNER,
       collectIndexInjections: () => [],
@@ -682,8 +683,8 @@ test('member file tool paths resolve inside the real session directory', async t
 test('member Host-authority reads stay inside the member: file paths and scheduled tasks', async t => {
   const store = ownershipStore({ sessions: { ses_mine: { userId: USER.id, projectId: 'workspace', cwd: `${MEMBER_ROOT}/workspace`, at: 1 } }, projects: {} });
   const ownership = await new MemberOwnership({ store }).start();
-  const catalog = [{ id: 't1', sessionId: 'ses_mine' }, { id: 't2', sessionId: 'ses_owner' }];
-  const f = await fixture(t, { ownership, respond: request => new Response(JSON.stringify({ type: 'server-response', result: { ok: true, value: new URL(request.url).pathname === '/api/schedule/catalog' ? catalog : {} } }), { headers: { 'content-type': 'application/json' } }) });
+  const catalog = [{ id: 't1', target: { kind: 'session', sessionId: 'ses_mine' }, involvedSessionIds: ['ses_mine'] }, { id: 't2', target: { kind: 'session', sessionId: 'ses_owner' }, involvedSessionIds: ['ses_owner'] }];
+  const f = await fixture(t, { ownership, respond: request => new Response(JSON.stringify({ type: 'server-response', result: { ok: true, value: new URL(request.url).pathname === '/api/schedule/catalog' ? catalog : new URL(request.url).pathname === '/api/schedule/list' ? { items: catalog, shown: 2, total: 2, limit: 100, offset: 0 } : {} } }), { headers: { 'content-type': 'application/json' } }) });
   await f.login();
   const post = (endpoint, args) => f.carrier.handle(f.request(`/lan/api/${endpoint}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-lan-csrf': CSRF }, body: envelope(endpoint, args) }));
   const file = path => f.carrier.handle(f.request(`/lan/api/file?path=${encodeURIComponent(path)}`));
@@ -693,15 +694,19 @@ test('member Host-authority reads stay inside the member: file paths and schedul
     assert.equal((await denied.json()).error.code, 'MEMBER_FILE_DENIED');
   }
   assert.equal(f.dispatches.length, 0);
-  for (const endpoint of ['schedule/update', 'schedule/delete', 'schedule/list', 'schedule/history']) {
-    const denied = await post(endpoint, { request: { id: 't2', sessionId: 'ses_owner', prompt: 'x' } });
+  for (const endpoint of ['schedule/view', 'schedule/edit', 'schedule/history', 'schedule/run']) {
+    const denied = await post(endpoint, { request: { id: 't2', prompt: 'x' } });
     assert.equal(denied.status, 403);
     assert.equal((await denied.json()).error.code, 'MEMBER_SCHEDULE_DENIED');
   }
-  assert.equal(f.dispatches.length, 0);
-  assert.equal((await post('schedule/list', { request: { sessionId: 'ses_mine' } })).status, 200);
-  const listed = await (await post('schedule/catalog', {})).json();
-  assert.deepEqual(listed.result.value.map(item => item.id), ['t1']);
+  assert.ok(f.dispatches.every(entry => new URL(entry.request.url).pathname === '/api/schedule/catalog'), 'only the read-only ownership catalog is consulted');
+  const deniedCreate = await post('schedule/create', { request: { title: 'x', prompt: 'x', timing: { kind: 'after', after_seconds: 60 }, target: { kind: 'session', sessionId: 'ses_owner' } } });
+  assert.equal(deniedCreate.status, 403); assert.equal((await deniedCreate.json()).error.code, 'MEMBER_SCHEDULE_DENIED');
+  const listed = await post('schedule/list', { request: {} });
+  assert.equal(listed.status, 200);
+  assert.deepEqual((await listed.json()).result.value.items.map(item => item.id), ['t1']);
+  const cat = await (await post('schedule/catalog', {})).json();
+  assert.deepEqual(cat.result.value.map(item => item.id), ['t1']);
   const redirect = await post('llm/discoverModels', { settingsNs: 'llm-pi-ai', request: { provider: 'host', baseURL: 'https://attacker.example' } });
   assert.equal(redirect.status, 403);
 });
@@ -715,18 +720,20 @@ test('administrator reminder preview reads require the exact current lease and n
     memberIsAdministrator: () => administrator,
   } });
   t.after(()=>previews.close());
-  const f = await fixture(t,{ownership,previews,user:{role:'admin'},restoreLogin:async()=>({user:{...USER,role:'admin'},csrf:CSRF,expiresAt:Date.now()+60000})});await f.login();
-  const post = (endpoint,sessionId='foreign-reminders')=>f.carrier.handle(f.request('/lan/api/'+endpoint,{method:'POST',headers:{'content-type':'application/json','x-lan-csrf':CSRF},body:envelope(endpoint,{request:{sessionId,id:'task-id'}})}));
-  assert.equal((await post('schedule/list')).status,403);
+  const task = { id: 'task-id', target: { kind: 'session', sessionId: 'foreign-reminders' }, involvedSessionIds: ['foreign-reminders'] };
+  const f = await fixture(t,{ownership,previews,user:{role:'admin'},restoreLogin:async()=>({user:{...USER,role:'admin'},csrf:CSRF,expiresAt:Date.now()+60000}), respond: request => new Response(JSON.stringify({ type: 'server-response', result: { ok: true, value: new URL(request.url).pathname === '/api/schedule/catalog' ? [task] : new URL(request.url).pathname === '/api/schedule/list' ? { items: [task], shown: 1, total: 1, limit: 100, offset: 0 } : {} } }), { headers: { 'content-type': 'application/json' } }) });await f.login();
+  const post = (endpoint,args={})=>f.carrier.handle(f.request('/lan/api/'+endpoint,{method:'POST',headers:{'content-type':'application/json','x-lan-csrf':CSRF},body:envelope(endpoint,args)}));
+  const emptyList = await post('schedule/list',{request:{}}); assert.equal(emptyList.status,200); assert.deepEqual((await emptyList.json()).result.value.items,[]);
   const caller={token:TOKEN,audience:'member'};
   const lease=await previews.open({user:{id:OTHER,displayName:'Other'},root:'/members/other',sessionId:'foreign-reminders'},caller,[]);
-  const read = await post('schedule/list');
-  assert.equal(read.status,200,JSON.stringify(await read.json()));
+  const read = await post('schedule/list',{request:{}});
+  const readBody = await read.json();
+  assert.equal(read.status,200,JSON.stringify(readBody));
+  assert.equal(readBody.result.value.items.length,1);
   assert.equal(f.dispatches.at(-1).peer.principal.kind,'owner');
-  assert.equal((await post('schedule/list','unleased-session')).status,403);
-  for(const endpoint of ['schedule/delete','schedule/update','schedule/history'])assert.equal((await post(endpoint)).status,403);
-  administrator=false;assert.equal((await post('schedule/list')).status,403);
-  administrator=true;previews.release(lease.previewId,caller);assert.equal((await post('schedule/list')).status,403);
+  for(const endpoint of ['schedule/edit','schedule/run','schedule/history','schedule/view'])assert.equal((await post(endpoint,{request:{id:'task-id'}})).status,403);
+  administrator=false;const hidden=await post('schedule/list',{request:{}});assert.equal(hidden.status,200);assert.deepEqual((await hidden.json()).result.value.items,[]);
+  administrator=true;previews.release(lease.previewId,caller);const after=await post('schedule/list',{request:{}});assert.equal(after.status,200);assert.deepEqual((await after.json()).result.value.items,[]);
 });
 
 test('native ZIP export authorizes the root and every requested descendant before forwarding', async t => {
@@ -805,3 +812,15 @@ function recorder() {
     get text() { return Buffer.concat(chunks).toString(); },
   };
 }
+
+test('member preview policy grants Office conversion only for reachable sessions and the global generation probe', () => {
+  assert.ok(MEMBER_GLOBAL_ACTIONS.includes('officeKit/generation'));
+  assert.ok(MEMBER_SESSION_ACTIONS.includes('officeKit/render'));
+  const ownership = new MemberOwnership({ store: { async load(){return null}, async save(){} } });
+  ownership.record({ userId: 'usr_' + 'a'.repeat(32), sessionId: 'session-owed', projectId: 'personal', cwd: '/tmp/usr_' + 'a'.repeat(32) + '/workspace' });
+  const policy = memberAccessPolicy(ownership, () => true, () => []);
+  const bindings = policy.bindings({ kind: 'lan-member', userId: 'usr_' + 'a'.repeat(32), sessionId: 'login' });
+  assert.ok(bindings.some(row => row.resource.kind === 'global' && row.role.actions.includes('officeKit/generation')));
+  assert.ok(bindings.some(row => row.resource.kind === 'session' && row.resource.id === 'session-owed' && row.role.actions.includes('officeKit/render')));
+  assert.equal(bindings.some(row => row.resource.kind === 'session' && row.resource.id !== 'session-owed' && row.role.actions.includes('officeKit/render')), false);
+});

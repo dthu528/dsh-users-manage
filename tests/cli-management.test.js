@@ -13,7 +13,7 @@ async function fixture(t) {
   const admin=await core.execute({action:'bootstrap',username:'admin',displayName:'Admin',password},{ownerBootstrap:true,audience:'owner'});
   await core.execute({action:'admin.createUser',username:'member',displayName:'Member',password,routeIds:[]},caller(admin));
   const member=await core.execute({action:'login',username:'member',password},{audience:'owner'});
-  const entry={options:{id:'member-cli-tools',name:'@sunbigfly/dsh-multi-user-service/cli-tools',config:{tools:[],other:'preserved'}}};
+  const entry={options:{id:'member-cli-tools',name:'dsh-users-manage/cli-tools',config:{tools:[],other:'preserved'}}};
   const other={options:{id:'unrelated',name:'unrelated',config:{private:true}}};
   let writes=0,resets=0;
   const editor={entries:()=>[entry,other],edit:async(target,change)=>{
@@ -98,7 +98,7 @@ test('CLI stale revisions and native lock-time races cannot overwrite newer sett
 test('CLI management refuses arbitrary or ambiguous native plugin entries',async t=>{
   const f=await fixture(t);
   f.entry.options.name='other-package';await assert.rejects(f.read(),{code:'CLI_UNAVAILABLE'});
-  f.entry.options.name='@sunbigfly/dsh-multi-user-service/cli-tools';
+  f.entry.options.name='dsh-users-manage/cli-tools';
   f.editor.entries=()=>[f.entry,structuredClone(f.entry)];await assert.rejects(f.read(),{code:'CLI_UNAVAILABLE'});
 });
 

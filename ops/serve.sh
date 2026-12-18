@@ -24,7 +24,7 @@ import { writeFileSync } from 'node:fs';
 const [file,host,port,name]=process.argv.slice(2);
 const origin=`http://${host}:${port}`, alias=`http://${name}:${port}`;
 new URL(origin); new URL(alias);
-writeFileSync(file,`- id: multi-user-service\n  name: '@sunbigfly/dsh-multi-user-service'\n  config:\n    memberOrigin: ${JSON.stringify(origin)}\n    memberAliases: [${JSON.stringify(alias)}]\n    backupControlPath: ${JSON.stringify(file.replace(/member-origin\.yml$/, 'backup.sock'))}\n`,{mode:0o600});
+writeFileSync(file,`- id: multi-user-service\n  name: 'dsh-users-manage'\n  config:\n    memberOrigin: ${JSON.stringify(origin)}\n    memberAliases: [${JSON.stringify(alias)}]\n    backupControlPath: ${JSON.stringify(file.replace(/member-origin\.yml$/, 'backup.sock'))}\n`,{mode:0o600});
 JS
 root="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 relay= hostpid= watchpid=
